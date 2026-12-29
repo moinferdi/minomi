@@ -1,0 +1,248 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+/* `dark:` only applies below an explicit .dark ancestor, never via OS preference. */
+@custom-variant dark (&:where(.dark, .dark *));
+@import "@fontsource-variable/instrument-sans";
+@import "@fontsource/instrument-serif";
+@import "@fontsource-variable/jetbrains-mono";
+
+/*
+ * minomi CMS – design tokens ("Werkstatt für Inhalte")
+ *
+ * Light mode is the default. Dark tokens are prepared (`.dark` class) but no
+ * toggle is exposed yet. All shadcn-vue components consume the semantic
+ * variables below; brand tokens (porcelain/paper/ink/viridian/signal) are
+ * available as Tailwind utilities (bg-signal, text-viridian, ...).
+ */
+
+:root {
+  /* Brand palette */
+  --porcelain: #f3f4ef;
+  --paper: #ffffff;
+  --ink: #18211c;
+  --slate: #5e6b63;
+  --viridian: #0e5a4a;
+  --signal: #d6f26b;
+  --line: #d8ded7;
+
+  /* Status */
+  --status-draft: #8a5a00;
+  --status-draft-bg: #fbf0d6;
+  --status-published: #0e5a4a;
+  --status-published-bg: #e3f0ea;
+  --status-error: #b42318;
+  --status-error-bg: #fde7e5;
+
+  /* shadcn-vue semantic tokens */
+  --background: var(--porcelain);
+  --foreground: var(--ink);
+  --card: var(--paper);
+  --card-foreground: var(--ink);
+  --popover: var(--paper);
+  --popover-foreground: var(--ink);
+  --primary: var(--viridian);
+  --primary-foreground: #ffffff;
+  --secondary: #e8ece7;
+  --secondary-foreground: var(--ink);
+  --muted: #eceee9;
+  --muted-foreground: var(--slate);
+  /* Neutral hover surface; Signal lime is reserved for active/selected state
+     (bg-signal / bg-accent is used explicitly by the sidebar). */
+  --hover: #e6eae4;
+  --accent: var(--hover);
+  --accent-foreground: var(--ink);
+  --destructive: var(--status-error);
+  --destructive-foreground: #ffffff;
+  --border: var(--line);
+  --input: var(--line);
+  --ring: var(--viridian);
+
+  /* Radii: panel 10 / input 8 / item 6 / badge pill */
+  --radius: 10px;
+  --radius-panel: 10px;
+  --radius-input: 8px;
+  --radius-item: 6px;
+  --radius-pill: 9999px;
+
+  /* Typography */
+  --font-sans: "Instrument Sans Variable", "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Instrument Serif", ui-serif, Georgia, serif;
+  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, monospace;
+
+  /* Layout */
+  --sidebar-width: 256px;
+  --sidebar-width-collapsed: 64px;
+  --topbar-height: 56px;
+  --content-max-width: 1440px;
+  --rail-width: 320px;
+}
+
+.dark {
+  --porcelain: #101512;
+  --paper: #161c18;
+  --ink: #eef2ee;
+  --slate: #a3afa8;
+  --viridian: #2f9a80;
+  --signal: #d6f26b;
+  --line: #2a332d;
+
+  --background: var(--porcelain);
+  --foreground: var(--ink);
+  --card: var(--paper);
+  --card-foreground: var(--ink);
+  --popover: var(--paper);
+  --popover-foreground: var(--ink);
+  --primary: var(--viridian);
+  --primary-foreground: #ffffff;
+  --secondary: #22302a;
+  --secondary-foreground: var(--ink);
+  --muted: #1e2822;
+  --muted-foreground: var(--slate);
+  --hover: #243029;
+  --accent: var(--hover);
+  --accent-foreground: var(--ink);
+  --destructive: #f97066;
+  --destructive-foreground: #18211c;
+  --border: var(--line);
+  --input: var(--line);
+  --ring: #2f9a80;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-hover: var(--hover);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  /* Brand utilities */
+  --color-porcelain: var(--porcelain);
+  --color-paper: var(--paper);
+  --color-ink: var(--ink);
+  --color-slate: var(--slate);
+  --color-viridian: var(--viridian);
+  --color-signal: var(--signal);
+  --color-line: var(--line);
+  --color-status-draft: var(--status-draft);
+  --color-status-draft-bg: var(--status-draft-bg);
+  --color-status-published: var(--status-published);
+  --color-status-published-bg: var(--status-published-bg);
+  --color-status-error: var(--status-error);
+  --color-status-error-bg: var(--status-error-bg);
+
+  --font-sans: "Instrument Sans Variable", "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Instrument Serif", ui-serif, Georgia, serif;
+  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, monospace;
+
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 12px;
+}
+
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    margin: 0;
+    background: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 20px;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-serif);
+    font-weight: 400;
+    letter-spacing: -0.01em;
+    line-height: 1.15;
+  }
+
+  code,
+  kbd,
+  samp,
+  pre {
+    font-family: var(--font-mono);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  /* Overlay surface for dialogs/sheets (softer than pure black). */
+  .overlay-surface {
+    background-color: rgb(24 33 28 / 0.55);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+/* Shared layout helpers */
+.app-sidebar {
+  width: var(--sidebar-width);
+  transition: width 180ms ease;
+}
+
+.app-sidebar[data-collapsed="true"] {
+  width: var(--sidebar-width-collapsed);
+}
+
+.page-container {
+  width: 100%;
+  max-width: var(--content-max-width);
+  margin-inline: auto;
+}
+
+.form-container {
+  width: 100%;
+  max-width: 760px;
+}
+
+.right-rail {
+  width: var(--rail-width);
+  position: sticky;
+  top: calc(var(--topbar-height) + 24px);
+}
+
+.kind-badge {
+  border-radius: var(--radius-pill);
+}
