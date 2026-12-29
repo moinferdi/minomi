@@ -7,11 +7,7 @@
 
 * **deps:** sync root package-lock.json ([#2](https://github.com/moinferdi/minomi/issues/2)) ([ef76a9b](https://github.com/moinferdi/minomi/commit/ef76a9b80bb95f9bd70a5f2e6efd0cc47730bd88))
 
-All notable changes to minomi are documented in this file. The format follows
-[Conventional Commits](https://www.conventionalcommits.org/) and releases are
-generated automatically by `semantic-release` from commits on `main`.
-
-## v0.1.0
+## 0.1.0 (2026-12-29)
 
 Initial baseline: Phase 0 scaffolding and Phase 1 (media, collections,
 entries).
