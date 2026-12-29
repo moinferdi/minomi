@@ -82,3 +82,23 @@ Implemented:
 
 Next: blocks (components) and layouts (backend), then pages and elements
 with their CMS views.
+
+## Branching & releases
+
+- `main` is the protected release branch; work happens on short-lived
+  branches (`feat/...`, `fix/...`, `chore/...`, `docs/...`) merged via PR.
+- PR titles and commits follow
+  [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`,
+  `fix:`, `chore:`, ...; breaking changes with `!` or a `BREAKING CHANGE:`
+  footer). Squash-merge uses the PR title/body as commit message.
+- Every push to `main` runs `semantic-release`
+  (`.github/workflows/release.yml`): it bumps the version in
+  `backend/pyproject.toml`, `backend/app/__init__.py`, `cms/package.json`,
+  `cms/package-lock.json` and the root tooling, updates `CHANGELOG.md`,
+  commits `chore(release): <version> [skip ci]`, creates the `v<version>` tag
+  and a GitHub Release.
+- The release job pushes with a write deploy key (`RELEASE_DEPLOY_KEY`); the
+  key is the only bypass actor of the `main` and release-tag rulesets.
+- Locally: `npm install` enables the commitlint hook; `npm run release:dry`
+  previews the next release without publishing.
+

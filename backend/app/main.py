@@ -8,6 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from app import __version__
 from app.api.v1.router import api_router
 from app.core.config import get_settings
 from app.core.rate_limit import register_rate_limiting
@@ -25,7 +26,7 @@ _minomi_logger.setLevel(logging.INFO)
 
 app = FastAPI(
     title=settings.app_name,
-    version="0.1.0",
+    version=__version__,
     description=(
         "Headless-CMS-Backend **minomi**. Liefert Inhalte (Seiten, Sammlungen, "
         "Blöcke, Layouts) für die öffentliche Website (Delivery-API) und die "

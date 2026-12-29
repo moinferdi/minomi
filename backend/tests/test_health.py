@@ -1,6 +1,8 @@
 """System endpoint tests (healthz, API info)."""
 from fastapi.testclient import TestClient
 
+from app import __version__
+
 
 def test_healthz_ok(client: TestClient) -> None:
     response = client.get("/healthz")
@@ -13,6 +15,7 @@ def test_api_info(client: TestClient) -> None:
     assert response.status_code == 200
     body = response.json()
     assert body["name"] == "minomi API"
+    assert body["version"] == __version__
     assert body["documentation"] == "/docs"
     assert body["api"] == "/api/v1"
 
