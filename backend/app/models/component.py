@@ -1,14 +1,9 @@
 """Component model: reusable typed building blocks ("Blöcke")."""
-from typing import TYPE_CHECKING
-
 from sqlalchemy import JSON, String, Text
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, TimestampMixin
-
-if TYPE_CHECKING:
-    from app.models.page_element import PageElement
 
 
 class Component(Base, TimestampMixin):
@@ -28,14 +23,6 @@ class Component(Base, TimestampMixin):
     icon: Mapped[str | None] = mapped_column(String(100), nullable=True)
     fields: Mapped[list] = mapped_column(
         JSON().with_variant(JSONB, "postgresql"), nullable=False, default=list
-    )
-
-    page_elements: Mapped[list["PageElement"]] = relationship(
-        back_populates="component",
-        primaryjoin=(
-            "foreign(PageElement.data['component_id'].as_integer()) == Component.id"
-        ),
-        viewonly=True,
     )
 
     def __repr__(self) -> str:

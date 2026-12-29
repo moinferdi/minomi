@@ -44,6 +44,9 @@ _ALLOWED_OPTIONS: dict[str, set[str]] = {
 
 _STRING_TYPES = {"text", "textarea", "richtext"}
 
+#: PostgreSQL ``integer`` (int4) range; larger IDs would raise DataError.
+_MAX_DB_ID = 2_147_483_647
+
 _MODEL_CACHE: dict[str, type[BaseModel]] = {}
 
 # Field keys become attributes of a compiled Pydantic model. Names that clash
@@ -58,6 +61,33 @@ def _is_reserved_key(key: str) -> bool:
 
 def _error(message: str, status_code: int = status.HTTP_422_UNPROCESSABLE_CONTENT) -> None:
     raise HTTPException(status_code=status_code, detail=message)
+
+
+def safe_field_definitions(raw_fields: Any) -> list[dict]:
+    """Return stored field definitions as a list of dicts (legacy-tolerant)."""
+    if not isinstance(raw_fields, list):
+        return []
+    return [field for field in raw_fields if isinstance(field, dict)]
+
+
+def field_options(field: dict) -> dict:
+    """Return field options only if stored as a dict (legacy-tolerant)."""
+    options = field.get("options")
+    return options if isinstance(options, dict) else {}
+
+
+def field_choices(field: dict) -> list[dict]:
+    """Return valid choice dicts (``value``/``label`` strings) from options."""
+    choices = field_options(field).get("choices")
+    if not isinstance(choices, list):
+        return []
+    return [
+        choice
+        for choice in choices
+        if isinstance(choice, dict)
+        and isinstance(choice.get("value"), str)
+        and isinstance(choice.get("label"), str)
+    ]
 
 
 def _german_pydantic_message(error: dict) -> str:
@@ -80,12 +110,22 @@ def _german_pydantic_message(error: dict) -> str:
         return "muss ein Wahrheitswert (true/false) sein."
     if kind == "int_parsing":
         return "muss eine Ganzzahl sein."
+    if kind == "int_type":
+        return "muss eine Ganzzahl sein."
     if kind == "dict_type":
         return "muss ein JSON-Objekt sein."
     if kind == "list_type":
         return "muss eine Liste sein."
     if kind == "string_type":
         return "muss ein Text sein."
+    if kind == "too_long":
+        limit = ctx.get("max_length")
+        unit = "Eintrag" if limit == 1 else "Einträge"
+        return f"darf höchstens {limit} {unit} enthalten."
+    if kind == "too_short":
+        limit = ctx.get("min_length")
+        unit = "Eintrag" if limit == 1 else "Einträge"
+        return f"muss mindestens {limit} {unit} enthalten."
     if kind == "value_error":
         message = error.get("msg", "")
         prefix = "Value error, "
@@ -249,7 +289,7 @@ def _validate_options(field: dict, db: Session, self_collection_id: int | None) 
                 )
     elif ftype == "relation":
         collection_id = options.get("collection_id")
-        if not _is_int(collection_id):
+        if not _is_int(collection_id) or not 1 <= collection_id <= _MAX_DB_ID:
             _error(
                 f"Feld '{key}' benötigt die Option 'collection_id' (Ganzzahl)."
             )
@@ -273,7 +313,7 @@ def _validate_options(field: dict, db: Session, self_collection_id: int | None) 
 def _build_value_validator(field: dict) -> Callable[[Any], Any]:
     """Build the type validator for a single field definition."""
     ftype = field["type"]
-    options = field.get("options") or {}
+    options = field_options(field)
     required = bool(field.get("required", False))
 
     def check_text(value: Any) -> Any:
@@ -342,7 +382,7 @@ def _build_value_validator(field: dict) -> Callable[[Any], Any]:
         return utc.isoformat().replace("+00:00", "Z")
 
     def check_select(value: Any) -> Any:
-        allowed = [choice["value"] for choice in options.get("choices", [])]
+        allowed = [choice["value"] for choice in field_choices(field)]
         if not isinstance(value, str) or value not in allowed:
             raise ValueError(
                 f"muss einer der erlaubten Werte sein ({', '.join(allowed)})."
@@ -352,7 +392,7 @@ def _build_value_validator(field: dict) -> Callable[[Any], Any]:
     def check_multiselect(value: Any) -> Any:
         if not isinstance(value, list):
             raise ValueError("muss eine Liste sein.")
-        allowed = [choice["value"] for choice in options.get("choices", [])]
+        allowed = [choice["value"] for choice in field_choices(field)]
         seen: set[str] = set()
         for item in value:
             if not isinstance(item, str) or item not in allowed:
@@ -375,7 +415,7 @@ def _build_value_validator(field: dict) -> Callable[[Any], Any]:
         return value
 
     def check_media(value: Any) -> Any:
-        if not _is_int(value):
+        if not _is_int(value) or not 1 <= value <= _MAX_DB_ID:
             raise ValueError("muss eine Medien-ID (Ganzzahl) sein.")
         return value
 
@@ -385,7 +425,7 @@ def _build_value_validator(field: dict) -> Callable[[Any], Any]:
                 raise ValueError("muss eine Liste von Eintrags-IDs sein.")
             seen: set[int] = set()
             for item in value:
-                if not _is_int(item):
+                if not _is_int(item) or not 1 <= item <= _MAX_DB_ID:
                     raise ValueError("muss eine Liste von Eintrags-IDs sein.")
                 if item in seen:
                     raise ValueError(f"enthält die ID {item} doppelt.")
@@ -395,7 +435,7 @@ def _build_value_validator(field: dict) -> Callable[[Any], Any]:
                     raise ValueError("darf nicht leer sein.")
                 return None
             return value
-        if not _is_int(value):
+        if not _is_int(value) or not 1 <= value <= _MAX_DB_ID:
             raise ValueError("muss eine Eintrags-ID (Ganzzahl) sein.")
         return value
 
@@ -430,12 +470,14 @@ def _check_db_references(db: Session, field: dict, value: Any) -> None:
         return
     key = field["key"]
     ftype = field["type"]
-    options = field.get("options") or {}
+    options = field_options(field)
     if ftype == "media":
         if db.get(Media, value) is None:
             _error(f"Feld '{key}': Medium mit der ID {value} existiert nicht.")
     elif ftype == "relation":
-        target = options["collection_id"]
+        target = options.get("collection_id")
+        if not _is_int(target):
+            _error(f"Feld '{key}': Die Zielsammlung ist ungültig konfiguriert.")
         ids = value if options.get("multiple") else [value]
         existing = set(
             db.scalars(
@@ -492,17 +534,21 @@ def validate_title_slug_fields(
     status_code: int = status.HTTP_422_UNPROCESSABLE_CONTENT,
 ) -> None:
     """Validate that title_field/slug_field reference suitable fields."""
-    by_key = {field["key"]: field for field in fields}
+    by_key = {
+        field["key"]: field
+        for field in safe_field_definitions(fields)
+        if isinstance(field.get("key"), str)
+    }
     if title_field is not None:
         field = by_key.get(title_field)
-        if field is None or field["type"] not in ("text", "textarea"):
+        if field is None or field.get("type") not in ("text", "textarea"):
             _error(
                 "Das Titel-Feld muss auf ein Text- oder Textarea-Feld verweisen.",
                 status_code,
             )
     if slug_field is not None:
         field = by_key.get(slug_field)
-        if field is None or field["type"] != "text":
+        if field is None or field.get("type") != "text":
             _error(
                 "Das Slug-Feld muss auf ein Text-Feld verweisen.",
                 status_code,
@@ -554,6 +600,13 @@ def validate_entry_data_with_fields(
     if not isinstance(data, dict):
         _error("Die Eintragsdaten müssen ein JSON-Objekt sein.")
 
+    fields = [
+        field
+        for field in safe_field_definitions(fields)
+        if isinstance(field.get("key"), str)
+        and isinstance(field.get("type"), str)
+        and field.get("type") in _ALLOWED_OPTIONS
+    ]
     field_keys = {field["key"] for field in fields}
     unknown = [key for key in data if key not in field_keys]
     if unknown:
@@ -580,5 +633,5 @@ def validate_entry_data_with_fields(
 
 def validate_entry_data(db: Session, collection: Collection, data: dict[str, Any]) -> dict[str, Any]:
     """Validate and normalize entry data against a collection's fields."""
-    fields = [dict(field) for field in (collection.fields or [])]
+    fields = [dict(field) for field in safe_field_definitions(collection.fields)]
     return validate_entry_data_with_fields(db, fields, data)

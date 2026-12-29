@@ -739,3 +739,68 @@ def test_delete_collection_blocked_by_component_non_relation(
         f"/api/v1/collections/{target['id']}", headers=admin_headers
     )
     assert response.status_code == 204
+
+
+def test_collection_name_is_stripped_and_extra_fields_rejected(
+    client: TestClient, admin_headers: dict[str, str]
+) -> None:
+    blank = _create_collection(client, admin_headers, key="blank", name="   ")
+    assert blank.status_code == 422
+    assert "Name darf nicht leer sein" in blank.json()["detail"]
+
+    created = _create_collection(
+        client, admin_headers, key="trim", name="  Kurse  "
+    )
+    assert created.status_code == 201
+    assert created.json()["name"] == "Kurse"
+
+    blank_update = client.patch(
+        f"/api/v1/collections/{created.json()['id']}",
+        headers=admin_headers,
+        json={"name": "   "},
+    )
+    assert blank_update.status_code == 422
+
+    extra_create = client.post(
+        "/api/v1/collections",
+        headers=admin_headers,
+        json={"key": "extra", "name": "Extra", "fields": [], "bogus": 1},
+    )
+    assert extra_create.status_code == 422
+    assert "bogus" in extra_create.json()["detail"]
+
+    extra_update = client.patch(
+        f"/api/v1/collections/{created.json()['id']}",
+        headers=admin_headers,
+        json={"bogus": 1},
+    )
+    assert extra_update.status_code == 422
+
+
+def test_collection_fields_limit(
+    client: TestClient, admin_headers: dict[str, str]
+) -> None:
+    response = client.post(
+        "/api/v1/collections",
+        headers=admin_headers,
+        json={
+            "key": "many",
+            "name": "Many",
+            "fields": [_field(f"f{i}", "text") for i in range(101)],
+        },
+    )
+    assert response.status_code == 422
+    assert (
+        response.json()["detail"]
+        == "fields: darf höchstens 100 Einträge enthalten."
+    )
+
+
+def test_collection_list_pagination(
+    client: TestClient, admin_headers: dict[str, str]
+) -> None:
+    for key in ("a", "b", "c"):
+        assert _create_collection(client, admin_headers, key=key).status_code == 201
+    page = client.get("/api/v1/collections?limit=1&offset=1", headers=admin_headers)
+    assert page.status_code == 200
+    assert [item["key"] for item in page.json()] == ["b"]

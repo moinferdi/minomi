@@ -5,7 +5,7 @@ from fastapi import APIRouter, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from app.api.deps import DBSession, EditorUser, Pagination
+from app.api.deps import DBSession, DbId, EditorUser, Pagination
 from app.api.v1.endpoints.collections import get_collection_or_404
 from app.enums import ContentStatus
 from app.models import Collection, CollectionEntry
@@ -57,7 +57,11 @@ def _parse_sort(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Sortierrichtung muss 'asc' oder 'desc' sein.",
         )
-    field_keys = {field.get("key") for field in (collection.fields or [])}
+    field_keys = {
+        field["key"]
+        for field in (collection.fields if isinstance(collection.fields, list) else [])
+        if isinstance(field, dict) and isinstance(field.get("key"), str)
+    }
     if key not in _SORT_FIXED and key not in field_keys:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -114,7 +118,7 @@ def _derive_slug(
 
 @router.get("", response_model=list[EntryOut], summary="Einträge auflisten")
 def list_entries(
-    collection_id: int,
+    collection_id: DbId,
     db: DBSession,
     _user: EditorUser,
     pagination: Pagination,
@@ -156,7 +160,7 @@ def list_entries(
     summary="Eintrag anlegen",
 )
 def create_entry(
-    collection_id: int,
+    collection_id: DbId,
     payload: EntryCreate,
     db: DBSession,
     _user: EditorUser,
@@ -195,7 +199,7 @@ def create_entry(
 
 @router.get("/{entry_id}", response_model=EntryOut, summary="Eintrag abrufen")
 def read_entry(
-    collection_id: int, entry_id: int, db: DBSession, _user: EditorUser
+    collection_id: DbId, entry_id: DbId, db: DBSession, _user: EditorUser
 ) -> CollectionEntry:
     get_collection_or_404(db, collection_id)
     return _get_entry(db, collection_id, entry_id)
@@ -203,8 +207,8 @@ def read_entry(
 
 @router.patch("/{entry_id}", response_model=EntryOut, summary="Eintrag bearbeiten")
 def update_entry(
-    collection_id: int,
-    entry_id: int,
+    collection_id: DbId,
+    entry_id: DbId,
     payload: EntryUpdate,
     db: DBSession,
     _user: EditorUser,
@@ -264,7 +268,7 @@ def update_entry(
     summary="Eintrag löschen",
 )
 def delete_entry(
-    collection_id: int, entry_id: int, db: DBSession, _user: EditorUser
+    collection_id: DbId, entry_id: DbId, db: DBSession, _user: EditorUser
 ) -> None:
     get_collection_or_404(db, collection_id)
     entry = _get_entry(db, collection_id, entry_id)

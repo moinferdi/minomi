@@ -514,3 +514,26 @@ def test_validate_field_definitions_extra_key_and_generic_message(db: Session) -
         )
     assert exc_info.value.status_code == 422
     assert "bogus" in exc_info.value.detail
+
+
+def test_safe_field_definitions_and_field_options_tolerate_legacy() -> None:
+    from app.services.fields import field_options, safe_field_definitions
+
+    assert safe_field_definitions("kaputt") == []
+    assert safe_field_definitions(None) == []
+    assert safe_field_definitions([{"key": "a"}, "kaputt", 3]) == [{"key": "a"}]
+    assert field_options({"options": "kaputt"}) == {}
+    assert field_options({"options": {"x": 1}}) == {"x": 1}
+    assert field_options({}) == {}
+
+
+def test_field_choices_tolerates_malformed_choices() -> None:
+    from app.services.fields import field_choices
+
+    assert field_choices({"options": "kaputt"}) == []
+    assert field_choices({"options": {"choices": "kaputt"}}) == []
+    assert field_choices({"options": {"choices": 5}}) == []
+    assert field_choices(
+        {"options": {"choices": [{"value": "a", "label": "A"}, "x", 3, {"value": 1}]}}
+    ) == [{"value": "a", "label": "A"}]
+    assert field_choices({}) == []

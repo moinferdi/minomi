@@ -1,12 +1,14 @@
-"""Safe schema evolution rules for collections (409 instead of data loss)."""
+"""Safe schema evolution rules for collections and components (409 instead of data loss)."""
 from typing import Any
 
 from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import Collection, CollectionEntry
+from app.enums import ElementKind
+from app.models import Collection, CollectionEntry, Component, PageElement
 from app.services.fields import (
+    safe_field_definitions,
     validate_entry_data_with_fields,
     validate_title_slug_fields,
 )
@@ -30,36 +32,43 @@ def _is_empty(value: Any) -> bool:
     return False
 
 
-def check_schema_update(
+def _dative_plural(label: str) -> str:
+    """German dative plural for messages like "wird noch von Einträgen verwendet"."""
+    if label.endswith(("n", "s")):
+        return label
+    return f"{label}n"
+
+
+def _check_field_evolution(
     db: Session,
-    collection: Collection,
+    old_fields: list[dict],
     new_fields: list[dict],
-    new_title_field: str | None,
-    new_slug_field: str | None,
-) -> None:
-    """Check whether a collection schema change is safe; raise 409 otherwise.
+    stored_data: list[dict[str, Any]],
+    entity_label: str,
+) -> tuple[list[str], list[dict[str, Any]]]:
+    """Apply the shared safe field-evolution rules to stored data dicts.
 
-    Removed fields whose stored values are all ``null`` are stripped from the
-    existing entry data (no data loss).
+    Returns the removed field keys and the filtered data dicts (removed all-null
+    keys stripped). Raises 409 on any unsafe change.
     """
-    old_fields = [field for field in (collection.fields or []) if isinstance(field, dict)]
-    old_by_key = {field["key"]: field for field in old_fields}
-    new_by_key = {field["key"]: field for field in new_fields}
-
-    entries = list(
-        db.scalars(
-            select(CollectionEntry).where(
-                CollectionEntry.collection_id == collection.id
-            )
-        )
-    )
+    old_by_key = {
+        field["key"]: field
+        for field in safe_field_definitions(old_fields)
+        if isinstance(field.get("key"), str)
+    }
+    new_by_key = {
+        field["key"]: field
+        for field in safe_field_definitions(new_fields)
+        if isinstance(field.get("key"), str)
+    }
+    dative_label = _dative_plural(entity_label)
 
     removed_keys: list[str] = []
     for key in old_by_key:
         if key not in new_by_key:
-            if any(_has_value(entry.data.get(key)) for entry in entries):
+            if any(_has_value(data.get(key)) for data in stored_data):
                 _conflict(
-                    f"Das Feld '{key}' kann nicht entfernt werden, da Einträge "
+                    f"Das Feld '{key}' kann nicht entfernt werden, da {entity_label} "
                     "einen Wert dafür gespeichert haben."
                 )
             removed_keys.append(key)
@@ -69,10 +78,10 @@ def check_schema_update(
         if new_field is None:
             continue
         if old_field.get("type") != new_field.get("type"):
-            if any(_has_value(entry.data.get(key)) for entry in entries):
+            if any(_has_value(data.get(key)) for data in stored_data):
                 _conflict(
                     f"Der Typ des Feldes '{key}' kann nicht geändert werden, "
-                    "da Einträge einen Wert dafür gespeichert haben."
+                    f"da {entity_label} einen Wert dafür gespeichert haben."
                 )
 
     for key, old_field in old_by_key.items():
@@ -83,19 +92,29 @@ def check_schema_update(
             continue
         if new_field.get("type") != old_field.get("type"):
             continue
+        old_options = old_field.get("options")
+        new_options = new_field.get("options")
+        old_choices = (
+            old_options.get("choices", []) if isinstance(old_options, dict) else []
+        )
+        new_choices = (
+            new_options.get("choices", []) if isinstance(new_options, dict) else []
+        )
         old_values = {
             choice["value"]
-            for choice in (old_field.get("options") or {}).get("choices", [])
+            for choice in old_choices
+            if isinstance(choice, dict) and isinstance(choice.get("value"), str)
         }
         new_values = {
             choice["value"]
-            for choice in (new_field.get("options") or {}).get("choices", [])
+            for choice in new_choices
+            if isinstance(choice, dict) and isinstance(choice.get("value"), str)
         }
         removed_choices = sorted(old_values - new_values)
         for value in removed_choices:
             used = False
-            for entry in entries:
-                stored = entry.data.get(key)
+            for data in stored_data:
+                stored = data.get(key)
                 if old_field.get("type") == "select" and stored == value:
                     used = True
                     break
@@ -109,16 +128,16 @@ def check_schema_update(
             if used:
                 _conflict(
                     f"Die Auswahl '{value}' im Feld '{key}' wird noch von "
-                    "Einträgen verwendet und kann nicht entfernt werden."
+                    f"{dative_label} verwendet und kann nicht entfernt werden."
                 )
 
     for key, new_field in new_by_key.items():
         if key in old_by_key:
             continue
-        if new_field.get("required") and entries:
+        if new_field.get("required") and stored_data:
             _conflict(
                 f"Das neue Pflichtfeld '{key}' kann nicht angelegt werden, da "
-                "bereits Einträge existieren."
+                f"bereits {entity_label} existieren."
             )
 
     for key, old_field in old_by_key.items():
@@ -126,27 +145,55 @@ def check_schema_update(
         if new_field is None:
             continue
         if new_field.get("required") and not old_field.get("required"):
-            for entry in entries:
-                if _is_empty(entry.data.get(key)):
+            for data in stored_data:
+                if _is_empty(data.get(key)):
                     _conflict(
                         f"Das Feld '{key}' kann nicht zum Pflichtfeld werden, "
-                        "da nicht alle Einträge einen Wert besitzen."
+                        f"da nicht alle {entity_label} einen Wert besitzen."
                     )
 
-    # Validate all existing entries against the resulting schema (covers
+    # Validate all existing data against the resulting schema (covers
     # max_length shrinking, min/max changes, removed choices, ...).
     filtered_data: list[dict[str, Any]] = []
-    for entry in entries:
-        data = {
-            key: value
-            for key, value in entry.data.items()
-            if key not in removed_keys
+    for data in stored_data:
+        filtered = {
+            key: value for key, value in data.items() if key not in removed_keys
         }
         try:
-            validate_entry_data_with_fields(db, new_fields, data)
+            validate_entry_data_with_fields(db, new_fields, filtered)
         except HTTPException as exc:
             _conflict(f"Die Schemaänderung ist nicht möglich: {exc.detail}")
-        filtered_data.append(data)
+        filtered_data.append(filtered)
+
+    return removed_keys, filtered_data
+
+
+def check_schema_update(
+    db: Session,
+    collection: Collection,
+    new_fields: list[dict],
+    new_title_field: str | None,
+    new_slug_field: str | None,
+) -> None:
+    """Check whether a collection schema change is safe; raise 409 otherwise.
+
+    Removed fields whose stored values are all ``null`` are stripped from the
+    existing entry data (no data loss).
+    """
+    entries = list(
+        db.scalars(
+            select(CollectionEntry).where(
+                CollectionEntry.collection_id == collection.id
+            )
+        )
+    )
+    removed_keys, filtered_data = _check_field_evolution(
+        db,
+        safe_field_definitions(collection.fields),
+        new_fields,
+        [entry.data for entry in entries],
+        "Einträge",
+    )
 
     validate_title_slug_fields(
         new_fields,
@@ -159,3 +206,49 @@ def check_schema_update(
     if removed_keys:
         for entry, data in zip(entries, filtered_data):
             entry.data = data
+
+
+def check_component_schema_update(
+    db: Session,
+    component: Component,
+    new_fields: list[dict],
+) -> None:
+    """Check whether a component schema change is safe against its instances.
+
+    Removed fields whose stored instance values are all empty are stripped from
+    the instance data (no data loss).
+    """
+    elements = list(
+        db.scalars(
+            select(PageElement)
+            .where(
+                PageElement.kind == ElementKind.COMPONENT,
+                PageElement.data["component_id"].as_string() == str(component.id),
+            )
+            .order_by(PageElement.id)
+        )
+    )
+    stored_data: list[dict[str, Any]] = []
+    has_dict_data: list[bool] = []
+    for element in elements:
+        instance_data = (
+            element.data.get("data") if isinstance(element.data, dict) else None
+        )
+        is_dict = isinstance(instance_data, dict)
+        has_dict_data.append(is_dict)
+        stored_data.append(instance_data if is_dict else {})
+
+    removed_keys, filtered_data = _check_field_evolution(
+        db,
+        safe_field_definitions(component.fields),
+        new_fields,
+        stored_data,
+        "Block-Instanzen",
+    )
+
+    if removed_keys:
+        for element, data, is_dict in zip(elements, filtered_data, has_dict_data):
+            # Only rewrite elements that actually have a dict instance data;
+            # corrupt/missing data is not silently "repaired".
+            if is_dict:
+                element.data = {**element.data, "data": data}
