@@ -53,7 +53,7 @@ npm run test:coverage
 npm run build
 ```
 
-## Current status (Phase 0 + Phase 1 media/collections/entries)
+## Current status (Phase 0 – Phase 2: media, collections, entries, blocks, layouts)
 
 Implemented:
 
@@ -76,12 +76,16 @@ Implemented:
   relation fields)
 - Phase 1 (CMS): media view (upload button + drag & drop, search, alt-text
   dialog, copy URL, delete with 409 handling, error/retry state)
-- Tests: backend 152 tests at 100 % line coverage (`pytest --cov=app`);
+- Phase 2 (backend): blocks (components) CRUD with validated field definitions,
+  safe schema evolution against page element instances, usage count and delete
+  guard (page elements + layout whitelists); layouts CRUD with slot validation
+  (kinds, component whitelists, max elements), safe slot change rules (409
+  listing affected pages/elements) and delete guard (pages using the layout)
+- Tests: backend 216 tests at 100 % line coverage (`pytest --cov=app`);
   frontend 95 tests, coverage 97.7 % statements / 95.2 % branches /
   97.0 % functions / 98.6 % lines (`npm run test:coverage`)
 
-Next: blocks (components) and layouts (backend), then pages and elements
-with their CMS views.
+Next: pages and elements (backend), then the delivery API and the CMS views.
 
 ## Branching & releases
 

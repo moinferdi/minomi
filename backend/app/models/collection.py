@@ -9,7 +9,6 @@ from app.models.base import Base, TimestampMixin
 
 if TYPE_CHECKING:
     from app.models.collection_entry import CollectionEntry
-    from app.models.page_element import PageElement
 
 
 class Collection(Base, TimestampMixin):
@@ -37,13 +36,5 @@ class Collection(Base, TimestampMixin):
         cascade="all, delete-orphan",
         passive_deletes=True,
     )
-    page_elements: Mapped[list["PageElement"]] = relationship(
-        back_populates="collection",
-        primaryjoin=(
-            "foreign(PageElement.data['collection_id'].as_integer()) == Collection.id"
-        ),
-        viewonly=True,
-    )
-
     def __repr__(self) -> str:
         return f"<Collection id={self.id} key={self.key!r}>"

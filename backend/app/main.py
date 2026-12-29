@@ -40,6 +40,26 @@ app = FastAPI(
             "name": "Users",
             "description": "Verwaltung der CMS-Nutzer (Admins & Editoren). Nur für Admins.",
         },
+        {
+            "name": "Media",
+            "description": "Mediathek: Upload, Metadaten, Löschschutz (Editoren & Admins).",
+        },
+        {
+            "name": "Components",
+            "description": "Blöcke: wiederverwendbare Bausteine mit Felddefinitionen (Schreiben nur Admins).",
+        },
+        {
+            "name": "Layouts",
+            "description": "Layouts: Seitenstruktur aus Bereichen mit Nutzungsregeln (Schreiben nur Admins).",
+        },
+        {
+            "name": "Collections",
+            "description": "Sammlungen: Content-Typen mit Felddefinitionen (Schreiben nur Admins).",
+        },
+        {
+            "name": "Entries",
+            "description": "Einträge einer Sammlung (Editoren & Admins).",
+        },
         {"name": "System", "description": "Gesundheitscheck und API-Info."},
     ],
 )

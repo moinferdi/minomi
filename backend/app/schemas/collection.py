@@ -22,6 +22,10 @@ class FieldType(str, Enum):
     RELATION = "relation"
 
 
+#: Upper bound for field definitions per collection/component (admin input).
+MAX_FIELDS = 100
+
+
 class FieldDefinition(BaseModel):
     """One field of a collection or component (stored as JSONB)."""
 
@@ -51,8 +55,44 @@ class FieldDefinition(BaseModel):
         return stripped
 
 
+class FieldDefinitionOut(BaseModel):
+    """Tolerant read model for field definitions (legacy/corrupt JSONB rows).
+
+    Unknown properties are ignored and missing/non-dict values are normalized
+    so that GET responses never fail on old data. Writes still go through the
+    strict ``FieldDefinition`` model.
+    """
+
+    key: str
+    label: str
+    type: str
+    required: bool = False
+    help_text: str | None = None
+    default: Any = None
+    options: dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize_legacy(cls, value: Any) -> Any:
+        if not isinstance(value, dict):
+            return {"key": "", "label": "", "type": "text"}
+        options = value.get("options")
+        help_text = value.get("help_text")
+        return {
+            "key": value.get("key") if isinstance(value.get("key"), str) else "",
+            "label": value.get("label") if isinstance(value.get("label"), str) else "",
+            "type": value.get("type") if isinstance(value.get("type"), str) else "text",
+            "required": value.get("required") is True,
+            "help_text": help_text if isinstance(help_text, str) else None,
+            "default": value.get("default"),
+            "options": options if isinstance(options, dict) else {},
+        }
+
+
 class CollectionCreate(BaseModel):
     """Payload to create a collection."""
+
+    model_config = ConfigDict(extra="forbid")
 
     key: str = Field(
         ...,
@@ -69,12 +109,22 @@ class CollectionCreate(BaseModel):
         None, description="Feld-Key für die Slug-Ableitung (Text)"
     )
     fields: list[FieldDefinition] = Field(
-        ..., description="Felddefinitionen der Sammlung"
+        ..., max_length=MAX_FIELDS, description="Felddefinitionen der Sammlung"
     )
+
+    @field_validator("name")
+    @classmethod
+    def _strip_name(cls, value: str) -> str:
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("Name darf nicht leer sein.")
+        return stripped
 
 
 class CollectionUpdate(BaseModel):
     """Partial update of a collection (schema evolution rules apply)."""
+
+    model_config = ConfigDict(extra="forbid")
 
     key: str | None = Field(
         None, pattern=r"^[a-z][a-z0-9-]*$", max_length=100
@@ -83,7 +133,17 @@ class CollectionUpdate(BaseModel):
     description: str | None = None
     title_field: str | None = None
     slug_field: str | None = None
-    fields: list[FieldDefinition] | None = None
+    fields: list[FieldDefinition] | None = Field(None, max_length=MAX_FIELDS)
+
+    @field_validator("name")
+    @classmethod
+    def _strip_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("Name darf nicht leer sein.")
+        return stripped
 
     @model_validator(mode="after")
     def _reject_null_for_non_nullable(self) -> "CollectionUpdate":
@@ -104,7 +164,12 @@ class CollectionOut(BaseModel):
     description: str | None
     title_field: str | None
     slug_field: str | None
-    fields: list[FieldDefinition]
+    fields: list[FieldDefinitionOut]
     entry_count: int
     created_at: datetime
     updated_at: datetime
+
+    @field_validator("fields", mode="before")
+    @classmethod
+    def _normalize_fields(cls, value: Any) -> Any:
+        return value if isinstance(value, list) else []

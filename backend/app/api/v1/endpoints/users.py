@@ -3,7 +3,7 @@ from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from app.api.deps import AdminUser, DBSession, Pagination
+from app.api.deps import AdminUser, DBSession, DbId, Pagination
 from app.core.security import hash_password
 from app.enums import Role
 from app.models import User
@@ -64,7 +64,7 @@ def create_user(payload: UserCreate, db: DBSession, _user: AdminUser) -> User:
 
 
 @router.get("/{user_id}", response_model=UserOut, summary="Nutzer abrufen (Admin)")
-def read_user(user_id: int, db: DBSession, _user: AdminUser) -> User:
+def read_user(user_id: DbId, db: DBSession, _user: AdminUser) -> User:
     return _get_user(db, user_id)
 
 
@@ -72,7 +72,7 @@ def read_user(user_id: int, db: DBSession, _user: AdminUser) -> User:
     "/{user_id}", response_model=UserOut, summary="Nutzer bearbeiten (Admin)"
 )
 def update_user(
-    user_id: int, payload: UserUpdate, db: DBSession, current_user: AdminUser
+    user_id: DbId, payload: UserUpdate, db: DBSession, current_user: AdminUser
 ) -> User:
     user = _get_user(db, user_id)
     data = payload.model_dump(exclude_unset=True)
@@ -121,7 +121,7 @@ def update_user(
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Nutzer löschen (Admin)",
 )
-def delete_user(user_id: int, db: DBSession, current_user: AdminUser) -> None:
+def delete_user(user_id: DbId, db: DBSession, current_user: AdminUser) -> None:
     if user_id == current_user.id:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,

@@ -10,8 +10,6 @@ from app.enums import ElementKind
 from app.models.base import Base, TimestampMixin
 
 if TYPE_CHECKING:
-    from app.models.collection import Collection
-    from app.models.component import Component
     from app.models.page import Page
 
 
@@ -40,16 +38,6 @@ class PageElement(Base, TimestampMixin):
     )
 
     page: Mapped["Page"] = relationship(back_populates="elements")
-    component: Mapped["Component | None"] = relationship(
-        back_populates="page_elements",
-        primaryjoin="foreign(PageElement.data['component_id'].as_integer()) == Component.id",
-        viewonly=True,
-    )
-    collection: Mapped["Collection | None"] = relationship(
-        back_populates="page_elements",
-        primaryjoin="foreign(PageElement.data['collection_id'].as_integer()) == Collection.id",
-        viewonly=True,
-    )
 
     def __repr__(self) -> str:
         return (

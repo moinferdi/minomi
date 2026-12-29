@@ -8,7 +8,7 @@
 from typing import Annotated
 
 import jwt
-from fastapi import Depends, HTTPException, Query, status
+from fastapi import Depends, HTTPException, Path, Query, status
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
 
@@ -25,6 +25,10 @@ settings = get_settings()
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl=f"{settings.api_v1_prefix}/auth/login")
 
 DBSession = Annotated[Session, Depends(get_db)]
+
+#: Database IDs are PostgreSQL ``integer`` (int4) values. Bounding path params
+#: avoids psycopg ``NumericValueOutOfRange`` errors (500) for huge integers.
+DbId = Annotated[int, Path(ge=1, le=2_147_483_647)]
 
 
 def get_current_user(
@@ -43,6 +47,8 @@ def get_current_user(
         user_id = int(payload["sub"])
     except (jwt.PyJWTError, KeyError, ValueError):
         raise credentials_exception from None
+    if not 1 <= user_id <= 2_147_483_647:
+        raise credentials_exception
 
     user = db.get(User, user_id)
     if user is None or not user.is_active:
@@ -80,7 +86,12 @@ def paginate(
         int, Query(ge=1, le=100, description="Maximale Anzahl an Einträgen")
     ] = 50,
     offset: Annotated[
-        int, Query(ge=0, description="Anzahl der zu überspringenden Einträge")
+        int,
+        Query(
+            ge=0,
+            le=2_147_483_647,
+            description="Anzahl der zu überspringenden Einträge",
+        ),
     ] = 0,
 ) -> tuple[int, int]:
     """Limit/offset pagination for list endpoints."""

@@ -2,7 +2,7 @@
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile, status
 from sqlalchemy import or_, select
 
-from app.api.deps import DBSession, EditorUser, Pagination
+from app.api.deps import DBSession, DbId, EditorUser, Pagination
 from app.models import Media
 from app.schemas.media import MediaOut, MediaUpdate
 from app.services.media import (
@@ -114,13 +114,13 @@ def list_media(
 
 
 @router.get("/{media_id}", response_model=MediaOut, summary="Medium abrufen")
-def read_media(media_id: int, db: DBSession, _user: EditorUser) -> Media:
+def read_media(media_id: DbId, db: DBSession, _user: EditorUser) -> Media:
     return _get_media(db, media_id)
 
 
 @router.patch("/{media_id}", response_model=MediaOut, summary="Medium bearbeiten")
 def update_media(
-    media_id: int, payload: MediaUpdate, db: DBSession, _user: EditorUser
+    media_id: DbId, payload: MediaUpdate, db: DBSession, _user: EditorUser
 ) -> Media:
     media = _get_media(db, media_id)
     data = payload.model_dump(exclude_unset=True)
@@ -138,7 +138,7 @@ def update_media(
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Medium löschen",
 )
-def delete_media(media_id: int, db: DBSession, _user: EditorUser) -> None:
+def delete_media(media_id: DbId, db: DBSession, _user: EditorUser) -> None:
     media = _get_media(db, media_id)
     references = media_references(db, media.id)
     if references:

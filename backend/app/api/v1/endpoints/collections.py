@@ -3,7 +3,7 @@ from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
-from app.api.deps import AdminUser, DBSession, EditorUser
+from app.api.deps import AdminUser, DBSession, DbId, EditorUser, Pagination
 from app.models import Collection, CollectionEntry
 from app.schemas.collection import (
     CollectionCreate,
@@ -54,14 +54,19 @@ def _to_out(db: DBSession, collection: Collection) -> CollectionOut:
 
 
 @router.get("", response_model=list[CollectionOut], summary="Sammlungen auflisten")
-def list_collections(db: DBSession, _user: EditorUser) -> list[CollectionOut]:
+def list_collections(
+    db: DBSession, _user: EditorUser, pagination: Pagination
+) -> list[CollectionOut]:
+    limit, offset = pagination
     counts = dict(
         db.execute(
             select(CollectionEntry.collection_id, func.count(CollectionEntry.id))
             .group_by(CollectionEntry.collection_id)
         ).all()
     )
-    collections = db.scalars(select(Collection).order_by(Collection.id)).all()
+    collections = db.scalars(
+        select(Collection).order_by(Collection.id).limit(limit).offset(offset)
+    ).all()
     return [
         CollectionOut(
             id=collection.id,
@@ -118,7 +123,7 @@ def create_collection(
 
 
 @router.get("/{collection_id}", response_model=CollectionOut, summary="Sammlung abrufen")
-def read_collection(collection_id: int, db: DBSession, _user: EditorUser) -> CollectionOut:
+def read_collection(collection_id: DbId, db: DBSession, _user: EditorUser) -> CollectionOut:
     return _to_out(db, get_collection_or_404(db, collection_id))
 
 
@@ -128,7 +133,7 @@ def read_collection(collection_id: int, db: DBSession, _user: EditorUser) -> Col
     summary="Sammlung bearbeiten (Admin)",
 )
 def update_collection(
-    collection_id: int, payload: CollectionUpdate, db: DBSession, _user: AdminUser
+    collection_id: DbId, payload: CollectionUpdate, db: DBSession, _user: AdminUser
 ) -> CollectionOut:
     collection = get_collection_or_404(db, collection_id)
     data = payload.model_dump(exclude_unset=True)
@@ -145,7 +150,7 @@ def update_collection(
                 detail=f"Es existiert bereits eine Sammlung mit dem Key '{data['key']}'.",
             )
 
-    new_fields = collection.fields or []
+    new_fields = collection.fields if isinstance(collection.fields, list) else []
     fields_provided = "fields" in data and data["fields"] is not None
     if fields_provided:
         new_fields = validate_field_definitions(
@@ -158,7 +163,9 @@ def update_collection(
         check_schema_update(db, collection, new_fields, new_title, new_slug)
     else:
         validate_title_slug_fields(
-            collection.fields or [], new_title, new_slug
+            collection.fields if isinstance(collection.fields, list) else [],
+            new_title,
+            new_slug,
         )
 
     if "key" in data:
@@ -177,7 +184,7 @@ def update_collection(
         db.rollback()
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="Der Key wird bereits von einer anderen Sammlung verwendet.",
+            detail="Die Sammlung konnte nicht gespeichert werden. Bitte prüfe Key und Referenzen.",
         ) from None
     db.refresh(collection)
     return _to_out(db, collection)
@@ -188,7 +195,7 @@ def update_collection(
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Sammlung löschen (Admin)",
 )
-def delete_collection(collection_id: int, db: DBSession, _user: AdminUser) -> None:
+def delete_collection(collection_id: DbId, db: DBSession, _user: AdminUser) -> None:
     collection = get_collection_or_404(db, collection_id)
     references = collection_references(db, collection.id)
     if references:

@@ -11,13 +11,24 @@ from app.models import (
     Collection,
     CollectionEntry,
     Component,
+    Layout,
     Page,
     PageElement,
 )
+from app.services.fields import field_options, safe_field_definitions
 
 
-def _field_definitions(raw_fields: list | None) -> list[dict]:
-    return [field for field in (raw_fields or []) if isinstance(field, dict)]
+def _field_definitions(raw_fields: object) -> list[dict]:
+    """Return stored field definitions as dicts with a string key."""
+    return [
+        field
+        for field in safe_field_definitions(raw_fields)
+        if isinstance(field.get("key"), str)
+    ]
+
+
+def _options(field: dict) -> dict:
+    return field_options(field)
 
 
 def media_references(db: Session, media_id: int) -> list[str]:
@@ -31,7 +42,7 @@ def media_references(db: Session, media_id: int) -> list[str]:
     elements = db.execute(
         select(PageElement.id, Page.title)
         .join(Page, PageElement.page_id == Page.id)
-        .where(PageElement.data["media_id"].as_integer() == media_id)
+        .where(PageElement.data["media_id"].as_string() == str(media_id))
     ).all()
     for element_id, page_title in elements:
         references.append(f"Seite '{page_title}' (Element {element_id})")
@@ -50,7 +61,7 @@ def media_references(db: Session, media_id: int) -> list[str]:
                 select(CollectionEntry.id)
                 .where(
                     CollectionEntry.collection_id == collection.id,
-                    CollectionEntry.data[key].as_integer() == media_id,
+                    CollectionEntry.data[key].as_string() == str(media_id),
                 )
             ).all()
             for (entry_id,) in rows:
@@ -75,8 +86,8 @@ def media_references(db: Session, media_id: int) -> list[str]:
                 .join(Page, PageElement.page_id == Page.id)
                 .where(
                     PageElement.kind == ElementKind.COMPONENT,
-                    PageElement.data["component_id"].as_integer() == component.id,
-                    PageElement.data["data"][key].as_integer() == media_id,
+                    PageElement.data["component_id"].as_string() == str(component.id),
+                    PageElement.data["data"][key].as_string() == str(media_id),
                 )
             ).all()
             for element_id, page_title in rows:
@@ -96,7 +107,7 @@ def collection_references(db: Session, collection_id: int) -> list[str]:
         for field in _field_definitions(collection.fields):
             if field.get("type") != "relation":
                 continue
-            target = (field.get("options") or {}).get("collection_id")
+            target = _options(field).get("collection_id")
             if target == collection_id:
                 references.append(
                     f"Sammlung '{collection.name}' (Key '{collection.key}', "
@@ -108,7 +119,7 @@ def collection_references(db: Session, collection_id: int) -> list[str]:
         for field in _field_definitions(component.fields):
             if field.get("type") != "relation":
                 continue
-            target = (field.get("options") or {}).get("collection_id")
+            target = _options(field).get("collection_id")
             if target == collection_id:
                 references.append(
                     f"Block '{component.name}' (Feld '{field.get('key')}')"
@@ -121,7 +132,7 @@ def collection_references(db: Session, collection_id: int) -> list[str]:
             PageElement.kind.in_(
                 [ElementKind.COLLECTION, ElementKind.COLLECTION_ITEM]
             ),
-            PageElement.data["collection_id"].as_integer() == collection_id,
+            PageElement.data["collection_id"].as_string() == str(collection_id),
         )
     ).all()
     for element_id, page_title in elements:
@@ -139,7 +150,7 @@ def entry_references(db: Session, entry: CollectionEntry) -> list[str]:
         .join(Page, PageElement.page_id == Page.id)
         .where(
             PageElement.kind == ElementKind.COLLECTION_ITEM,
-            PageElement.data["entry_id"].as_integer() == entry.id,
+            PageElement.data["entry_id"].as_string() == str(entry.id),
         )
     ).all()
     for element_id, page_title in elements:
@@ -150,7 +161,7 @@ def entry_references(db: Session, entry: CollectionEntry) -> list[str]:
         for field in _field_definitions(collection.fields):
             if field.get("type") != "relation":
                 continue
-            options = field.get("options") or {}
+            options = _options(field)
             if options.get("collection_id") != entry.collection_id:
                 continue
             key = field["key"]
@@ -171,7 +182,7 @@ def entry_references(db: Session, entry: CollectionEntry) -> list[str]:
                     func.jsonb_build_array(entry.id)
                 )
             else:
-                condition = CollectionEntry.data[key].as_integer() == entry.id
+                condition = CollectionEntry.data[key].as_string() == str(entry.id)
             rows = db.execute(
                 select(CollectionEntry.id).where(*base_conditions, condition)
             ).all()
@@ -187,7 +198,7 @@ def entry_references(db: Session, entry: CollectionEntry) -> list[str]:
         for field in _field_definitions(component.fields):
             if field.get("type") != "relation":
                 continue
-            options = field.get("options") or {}
+            options = _options(field)
             if options.get("collection_id") != entry.collection_id:
                 continue
             key = field["key"]
@@ -204,13 +215,13 @@ def entry_references(db: Session, entry: CollectionEntry) -> list[str]:
                     func.jsonb_build_array(entry.id)
                 )
             else:
-                condition = PageElement.data["data"][key].as_integer() == entry.id
+                condition = PageElement.data["data"][key].as_string() == str(entry.id)
             rows = db.execute(
                 select(PageElement.id, Page.title)
                 .join(Page, PageElement.page_id == Page.id)
                 .where(
                     PageElement.kind == ElementKind.COMPONENT,
-                    PageElement.data["component_id"].as_integer() == component.id,
+                    PageElement.data["component_id"].as_string() == str(component.id),
                     condition,
                 )
             ).all()
@@ -223,7 +234,55 @@ def entry_references(db: Session, entry: CollectionEntry) -> list[str]:
     return references
 
 
+def component_references(db: Session, component_id: int) -> list[str]:
+    """List all references blocking deletion of a component."""
+    references: list[str] = []
+
+    elements = db.execute(
+        select(PageElement.id, Page.title)
+        .join(Page, PageElement.page_id == Page.id)
+        .where(
+            PageElement.kind == ElementKind.COMPONENT,
+            PageElement.data["component_id"].as_string() == str(component_id),
+        )
+        .order_by(PageElement.id)
+    ).all()
+    for element_id, page_title in elements:
+        references.append(f"Seite '{page_title}' (Block-Element {element_id})")
+
+    layouts = db.scalars(select(Layout).order_by(Layout.id)).all()
+    for layout in layouts:
+        slots = layout.slots if isinstance(layout.slots, list) else []
+        for slot in slots:
+            if not isinstance(slot, dict):
+                continue
+            allowed = slot.get("allowed_component_ids")
+            if isinstance(allowed, list) and any(
+                isinstance(item, int)
+                and not isinstance(item, bool)
+                and item == component_id
+                for item in allowed
+            ):
+                references.append(
+                    f"Layout '{layout.name}' (Bereich '{slot.get('key')}')"
+                )
+
+    return references
+
+
+def layout_references(db: Session, layout_id: int) -> list[str]:
+    """List all references blocking deletion of a layout."""
+    pages = db.scalars(
+        select(Page).where(Page.layout_id == layout_id).order_by(Page.id)
+    ).all()
+    return [f"Seite '{page.title}' (ID {page.id})" for page in pages]
+
+
 def format_reference_error(subject: str, references: list[str]) -> str:
-    """Build a German 409 message listing the blocking references."""
+    """Build a German 409 message listing the blocking references.
+
+    The wording avoids gendered pronouns because subjects differ ("Das Layout",
+    "Der Block", "Der Eintrag", "Das Medium", "Die Sammlung").
+    """
     details = ", ".join(references)
-    return f"{subject} kann nicht gelöscht werden, da es noch referenziert wird: {details}."
+    return f"{subject} kann nicht gelöscht werden, da noch Referenzen existieren: {details}."
