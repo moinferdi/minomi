@@ -256,6 +256,17 @@ def test_integrity_errors_are_mapped_to_409(
     assert "Key" in response.json()["detail"]
 
     with patch.object(conftest, "TestingSessionLocal", side_effect=lambda: CommitFailingSession(original_factory())):
+        response = client.patch(
+            f"/api/v1/collections/{cid}",
+            headers=admin_headers,
+            json={"name": "Neu"},
+        )
+    assert response.status_code == 409
+    assert response.json()["detail"] == (
+        "Die Sammlung konnte nicht gespeichert werden. Bitte prüfe Key und Referenzen."
+    )
+
+    with patch.object(conftest, "TestingSessionLocal", side_effect=lambda: CommitFailingSession(original_factory())):
         response = client.post(
             "/api/v1/users",
             headers=admin_headers,
@@ -1018,3 +1029,423 @@ def test_component_relation_default_blocks_entry_deletion(
     assert response.status_code == 409
     assert "Block 'DefaultBlock'" in response.json()["detail"]
     assert "Standardwert" in response.json()["detail"]
+
+
+def test_huge_ids_and_offsets_are_rejected_with_422(client: TestClient, admin_headers) -> None:
+    too_large = 2_147_483_648
+    for path in (
+        f"/api/v1/collections/{too_large}",
+        f"/api/v1/collections/{too_large}/entries",
+        f"/api/v1/media/{too_large}",
+        f"/api/v1/users/{too_large}",
+    ):
+        response = client.get(path, headers=admin_headers)
+        assert response.status_code == 422, path
+    collection = _create_collection(client, admin_headers, key="huge-ids")
+    cid = collection["id"]
+    entry = client.post(
+        f"/api/v1/collections/{cid}/entries",
+        headers=admin_headers,
+        json={"data": {"title": "A"}},
+    ).json()
+    for path in (
+        f"/api/v1/collections/{cid}/entries/{too_large}",
+        f"/api/v1/collections/{too_large}/entries/{entry['id']}",
+    ):
+        response = client.get(path, headers=admin_headers)
+        assert response.status_code == 422, path
+    assert (
+        client.patch(
+            f"/api/v1/collections/{cid}/entries/{too_large}",
+            headers=admin_headers,
+            json={"data": {"title": "B"}},
+        ).status_code
+        == 422
+    )
+    assert (
+        client.delete(
+            f"/api/v1/collections/{cid}/entries/{too_large}",
+            headers=admin_headers,
+        ).status_code
+        == 422
+    )
+    for path in (
+        "/api/v1/users",
+        "/api/v1/media",
+        "/api/v1/collections",
+        "/api/v1/components",
+        "/api/v1/layouts",
+    ):
+        response = client.get(f"{path}?offset={too_large}", headers=admin_headers)
+        assert response.status_code == 422, path
+
+
+def test_token_with_huge_subject_is_rejected(client: TestClient) -> None:
+    from datetime import datetime, timedelta, timezone
+
+    import jwt
+
+    from app.core.config import get_settings
+
+    settings = get_settings()
+    now = datetime.now(timezone.utc)
+    token = jwt.encode(
+        {
+            "sub": "2147483648",
+            "role": "admin",
+            "iat": now,
+            "exp": now + timedelta(minutes=5),
+        },
+        settings.secret_key,
+        algorithm=settings.algorithm,
+    )
+    response = client.get(
+        "/api/v1/auth/me", headers={"Authorization": f"Bearer {token}"}
+    )
+    assert response.status_code == 401
+
+
+def test_legacy_collection_fields_and_malformed_options_are_tolerated(
+    client: TestClient, admin_headers: dict[str, str], db: Session
+) -> None:
+    collection = Collection(
+        key="legacy-fields",
+        name="Legacy",
+        fields=[
+            {
+                "key": "rel",
+                "label": "Rel",
+                "type": "relation",
+                "options": "kaputt",
+            },
+            {"key": "t", "label": "T", "type": "text", "legacy_flag": True},
+            "kaputt",
+        ],
+    )
+    db.add(collection)
+    db.commit()
+    db.refresh(collection)
+
+    read = client.get(
+        f"/api/v1/collections/{collection.id}", headers=admin_headers
+    )
+    assert read.status_code == 200, read.text
+    assert read.json()["fields"][0]["options"] == {}
+    assert read.json()["fields"][1]["key"] == "t"
+    assert read.json()["fields"][2]["key"] == ""
+
+    listing = client.get("/api/v1/collections", headers=admin_headers)
+    assert listing.status_code == 200
+    assert listing.json()[0]["fields"] == read.json()["fields"]
+
+    # Reference and schema checks must not crash on non-dict options.
+    from app.services.references import collection_references
+
+    assert collection_references(db, collection.id) == []
+
+    target = Collection(
+        key="legacy-target",
+        name="Target",
+        fields=[{"key": "title", "label": "T", "type": "text"}],
+    )
+    db.add(target)
+    db.commit()
+    db.refresh(target)
+    select_collection = Collection(
+        key="legacy-select",
+        name="Select",
+        fields=[
+            {
+                "key": "level",
+                "label": "Level",
+                "type": "select",
+                "options": "kaputt",
+            }
+        ],
+    )
+    db.add(select_collection)
+    db.commit()
+    from app.services.schema_rules import check_schema_update
+
+    check_schema_update(
+        db,
+        select_collection,
+        [{"key": "level", "label": "Level", "type": "select", "options": {}}],
+        None,
+        None,
+    )
+
+
+def test_legacy_slot_schema_direct_validation() -> None:
+    from app.enums import ElementKind
+    from app.schemas.layout import LayoutOut, LegacySlotDefinition
+
+    assert LegacySlotDefinition.model_validate("kaputt").key == ""
+    out = LayoutOut(
+        id=1,
+        key="k",
+        name="N",
+        description=None,
+        slots="not-a-list",  # type: ignore[arg-type]
+        page_count=0,
+        created_at="2026-01-01T00:00:00Z",
+        updated_at="2026-01-01T00:00:00Z",
+    )
+    assert out.slots == []
+    out2 = LayoutOut(
+        id=1,
+        key="k",
+        name="N",
+        description=None,
+        slots=[
+            "kaputt",
+            {
+                "key": "main",
+                "label": "Main",
+                "allowed_kinds": ["nope", ElementKind.TEXT],
+                "allowed_component_ids": ["x", True, 0],
+                "max_elements": -1,
+            },
+        ],  # type: ignore[list-item]
+        page_count=0,
+        created_at="2026-01-01T00:00:00Z",
+        updated_at="2026-01-01T00:00:00Z",
+    )
+    assert len(out2.slots) == 1
+    assert out2.slots[0].allowed_kinds == ["text"]
+    assert out2.slots[0].allowed_component_ids is None
+    assert out2.slots[0].max_elements is None
+
+
+def test_legacy_malformed_collection_fields_do_not_break_writes(
+    client: TestClient, admin_headers: dict[str, str], db: Session
+) -> None:
+    collection = Collection(
+        key="legacy-writes",
+        name="Legacy",
+        fields=[
+            "kaputt",
+            {"label": "ohne key", "type": "text"},
+            {"key": ["liste"], "label": "X", "type": "text"},
+            {"key": "rel", "label": "Rel", "type": "relation", "options": "kaputt"},
+            {"key": "title", "label": "Titel", "type": "text"},
+        ],
+    )
+    db.add(collection)
+    db.commit()
+    db.refresh(collection)
+
+    read = client.get(
+        f"/api/v1/collections/{collection.id}", headers=admin_headers
+    )
+    assert read.status_code == 200, read.text
+
+    # PATCH metadata and entries still work on legacy field data.
+    patched = client.patch(
+        f"/api/v1/collections/{collection.id}",
+        headers=admin_headers,
+        json={"name": "Neu"},
+    )
+    assert patched.status_code == 200, patched.text
+    entry = client.post(
+        f"/api/v1/collections/{collection.id}/entries",
+        headers=admin_headers,
+        json={"data": {"title": "Hallo"}},
+    )
+    assert entry.status_code == 201, entry.text
+    listed = client.get(
+        f"/api/v1/collections/{collection.id}/entries?sort=id:asc",
+        headers=admin_headers,
+    )
+    assert listed.status_code == 200, listed.text
+
+    top_level = Collection(key="legacy-top", name="Top", fields="kaputt")
+    db.add(top_level)
+    db.commit()
+    db.refresh(top_level)
+    assert (
+        client.get(
+            f"/api/v1/collections/{top_level.id}", headers=admin_headers
+        ).status_code
+        == 200
+    )
+    assert (
+        client.get(
+            f"/api/v1/collections/{top_level.id}/entries?sort=title:asc",
+            headers=admin_headers,
+        ).status_code
+        == 422
+    )
+    assert (
+        client.post(
+            f"/api/v1/collections/{top_level.id}/entries",
+            headers=admin_headers,
+            json={"data": {}},
+        ).status_code
+        == 201
+    )
+
+
+def test_bool_in_legacy_whitelist_does_not_block_component_delete(
+    client: TestClient, admin_headers: dict[str, str], db: Session
+) -> None:
+    component = client.post(
+        "/api/v1/components",
+        headers=admin_headers,
+        json={"key": "hero", "name": "Hero", "fields": []},
+    ).json()
+    layout = Layout(
+        key="legacy-bool",
+        name="Legacy",
+        slots=[
+            {
+                "key": "main",
+                "label": "Main",
+                "allowed_kinds": ["component"],
+                "allowed_component_ids": [True],
+                "max_elements": None,
+            }
+        ],
+    )
+    db.add(layout)
+    db.commit()
+    response = client.delete(
+        f"/api/v1/components/{component['id']}", headers=admin_headers
+    )
+    assert response.status_code == 204
+
+
+def test_legacy_corrupt_field_metadata_never_causes_500(
+    client: TestClient, admin_headers: dict[str, str], db: Session
+) -> None:
+    from app.models import Component, Media
+
+    # Non-list fields and fields with missing keys/types/options.
+    collection = Collection(
+        key="legacy-corrupt",
+        name="Legacy",
+        fields=[
+            "kaputt",
+            {"label": "ohne key", "type": "text"},
+            {"key": "title", "label": "Titel"},
+            {
+                "key": "rel",
+                "label": "Rel",
+                "type": "relation",
+                "options": "kaputt",
+            },
+            {
+                "key": "level",
+                "label": "Level",
+                "type": "select",
+                "options": {"choices": "kaputt"},
+            },
+            {
+                "key": "tags",
+                "label": "Tags",
+                "type": "multiselect",
+                "options": {"choices": [5, "x", {"value": ["a"]}]},
+            },
+            {
+                "key": "kind",
+                "label": "Kind",
+                "type": ["text"],
+            },
+        ],
+    )
+    db.add(collection)
+    db.commit()
+    db.refresh(collection)
+
+    patched = client.patch(
+        f"/api/v1/collections/{collection.id}",
+        headers=admin_headers,
+        json={"title_field": "title"},
+    )
+    assert patched.status_code == 422, patched.text
+
+    # A relation field with invalid options: a non-null value must fail
+    # validation cleanly (422), not crash.
+    relation_only = Collection(
+        key="legacy-relation",
+        name="Relation",
+        fields=[
+            {
+                "key": "rel",
+                "label": "Rel",
+                "type": "relation",
+                "options": "kaputt",
+            }
+        ],
+    )
+    db.add(relation_only)
+    db.commit()
+    db.refresh(relation_only)
+    broken_rel = client.post(
+        f"/api/v1/collections/{relation_only.id}/entries",
+        headers=admin_headers,
+        json={"data": {"rel": 1}},
+    )
+    assert broken_rel.status_code == 422
+    assert "Zielsammlung" in broken_rel.json()["detail"]
+    assert (
+        client.post(
+            f"/api/v1/collections/{relation_only.id}/entries",
+            headers=admin_headers,
+            json={"data": {}},
+        ).status_code
+        == 201
+    )
+
+    # Entry writes with values for malformed relation/select fields return a
+    # clean 422, never 500.
+    for data in (
+        {"title": "A", "rel": 1},
+        {"title": "A", "level": "x"},
+        {"title": "A", "tags": ["x"]},
+    ):
+        response = client.post(
+            f"/api/v1/collections/{collection.id}/entries",
+            headers=admin_headers,
+            json={"data": data},
+        )
+        assert response.status_code == 422, (data, response.text)
+        assert isinstance(response.json()["detail"], str)
+
+    # References with non-list fields / missing keys must not crash deletes.
+    media = Media(
+        filename="legacy.png", content_type="image/png", size_bytes=1
+    )
+    db.add(media)
+    db.commit()
+    db.refresh(media)
+    non_list = Collection(key="legacy-nonlist", name="NonList", fields=123)
+    no_key = Collection(
+        key="legacy-nokey",
+        name="NoKey",
+        fields=[{"label": "x", "type": "relation"}],
+    )
+    component = Component(
+        key="legacy-comp", name="Comp", fields=[{"type": "media"}]
+    )
+    db.add_all([non_list, no_key, component])
+    db.commit()
+
+    assert (
+        client.delete(
+            f"/api/v1/collections/{non_list.id}", headers=admin_headers
+        ).status_code
+        == 204
+    )
+    assert (
+        client.delete(
+            f"/api/v1/collections/{no_key.id}", headers=admin_headers
+        ).status_code
+        == 204
+    )
+    assert (
+        client.delete(
+            f"/api/v1/media/{media.id}", headers=admin_headers
+        ).status_code
+        == 204
+    )
