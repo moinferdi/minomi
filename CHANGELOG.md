@@ -1,5 +1,12 @@
 # Changelog
 
+# [0.2.0](https://github.com/moinferdi/minomi/compare/v0.1.1...v0.2.0) (2026-12-29)
+
+
+### Features
+
+* **backend:** add blocks and layouts creation to backend ([#4](https://github.com/moinferdi/minomi/issues/4)) ([e1e94e5](https://github.com/moinferdi/minomi/commit/e1e94e57f444aeebb6a21d9380d87ef59bc722b9))
+
 ## [0.1.1](https://github.com/moinferdi/minomi/compare/v0.1.0...v0.1.1) (2026-12-29)
 
 
