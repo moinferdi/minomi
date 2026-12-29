@@ -1,0 +1,65 @@
+name: minomi
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-minomi}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-minomi}
+      POSTGRES_DB: ${POSTGRES_DB:-minomi}
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    # No published port: the DB is only reachable inside the Compose network.
+    # Local admin access: docker compose exec db psql -U minomi -d minomi
+    # (local port publishing for development: docker-compose.dev.yml)
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-minomi} -d ${POSTGRES_DB:-minomi}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    environment:
+      APP_APP_NAME: ${APP_APP_NAME:-minomi API}
+      APP_DEBUG: ${APP_DEBUG:-false}
+      APP_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-minomi}:${POSTGRES_PASSWORD:-minomi}@db:5432/${POSTGRES_DB:-minomi}
+      APP_SECRET_KEY: ${APP_SECRET_KEY:-change-me-to-a-long-random-value}
+      APP_ACCESS_TOKEN_EXPIRE_MINUTES: ${APP_ACCESS_TOKEN_EXPIRE_MINUTES:-720}
+      APP_ADMIN_EMAIL: ${APP_ADMIN_EMAIL:-admin@minomi.example}
+      APP_ADMIN_PASSWORD: ${APP_ADMIN_PASSWORD:-ChangeMe123!}
+      APP_ADMIN_NAME: ${APP_ADMIN_NAME:-Administrator}
+      APP_SEED_SAMPLE_DATA: ${APP_SEED_SAMPLE_DATA:-true}
+      APP_MEDIA_DIR: /app/media
+      APP_MEDIA_MAX_SIZE_MB: ${APP_MEDIA_MAX_SIZE_MB:-5}
+      APP_CORS_ORIGINS: ${APP_CORS_ORIGINS:-["http://localhost:3000","http://localhost:5173"]}
+    volumes:
+      - media_files:/app/media
+    ports:
+      # Bound to localhost only; the public reverse proxy on the host exposes
+      # the CMS, which proxies /api to the backend inside the Compose network.
+      - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz', timeout=2)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  cms:
+    build: ./cms
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${CMS_PORT:-8090}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  db_data:
+  media_files:

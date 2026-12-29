@@ -1,0 +1,24 @@
+# Development override, used together with the base file:
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up
+#
+# - The database publishes its port for local DB tools.
+# - Source code and Alembic migrations are bind-mounted; uvicorn runs with
+#   --reload, so changes apply immediately.
+# - Migrations and initial data still run automatically on start.
+# In production use only the base file (everything bound to localhost / not
+# published at all).
+
+services:
+  db:
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+
+  backend:
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+    # `!override` replaces the base port list (otherwise Compose appends both
+    # entries and the container tries to bind the same port twice).
+    ports: !override
+      - "${BACKEND_PORT:-8000}:8000"
+    volumes:
+      - ./backend/app:/app/app
+      - ./backend/alembic:/app/alembic

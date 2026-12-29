@@ -1,0 +1,84 @@
+# minomi – Headless CMS
+
+Self-contained, generic headless CMS: **FastAPI** (Python 3.12) + **PostgreSQL
+17** + **Vue 3** with **shadcn-vue / Tailwind CSS v4**, deployed with **Docker
+Compose**.
+
+- `backend/` – FastAPI API, SQLAlchemy models, Alembic migrations, pytest
+- `cms/` – Vue 3 admin SPA (Vite, shadcn-vue, Tailwind v4, Vitest)
+
+## Quick start (Docker)
+
+```bash
+cp .env.example .env
+docker compose up -d --build
+curl http://localhost:8000/healthz
+```
+
+| Service | URL |
+|---|---|
+| CMS (admin SPA) | http://localhost:8090 |
+| API / Swagger UI | http://localhost:8000/docs |
+| API base | http://localhost:8000/api/v1 |
+
+Initial admin (from `.env`): `admin@minomi.example` / `ChangeMe123!`.
+
+## Development
+
+```bash
+# 1. Backend + DB with hot reload (ports: DB 5432, API 8000)
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d db backend
+
+# 2. CMS dev server with Vite (port 5173, proxies /api and /media)
+cd cms && npm install && npm run dev
+```
+
+## Tests
+
+Backend tests need a PostgreSQL database (default:
+`postgresql+psycopg://minomi:minomi@localhost:5437/minomi_test`, override with
+`TEST_DATABASE_URL`):
+
+```bash
+# e.g. start a throwaway test database
+docker run -d --name minomi-test-pg -e POSTGRES_USER=minomi \
+  -e POSTGRES_PASSWORD=minomi -e POSTGRES_DB=minomi_test \
+  -p 127.0.0.1:5437:5432 postgres:17-alpine
+
+cd backend
+.venv/bin/pytest --cov=app --cov-report=term-missing
+
+cd ../cms
+npm run test:coverage
+npm run build
+```
+
+## Current status (Phase 0 + Phase 1 media/collections/entries)
+
+Implemented:
+
+- Repo scaffolding, `.env.example`, Docker Compose (prod + dev), backend and
+  CMS Dockerfiles, nginx config
+- Backend base: settings, PostgreSQL engine, Alembic (initial migration
+  `0001_initial_tables` for all tables), JWT/bcrypt auth, rate-limited login,
+  user management (admin only), initial data (admin + default layout
+  `standard`), media static serving, `/healthz`
+- CMS base: shadcn-vue + Tailwind v4 design system ("Werkstatt für Inhalte"),
+  collapsible sidebar + topbar, login, auth store, HTTP layer, route guards,
+  dashboard, user management (admin), placeholder views for pages,
+  collections, components, layouts and media
+- Phase 1 (backend): media upload/list/search/patch/delete with magic-byte
+  check, size limit and reference guard; collections CRUD with validated field
+  definitions (11 field types), safe schema evolution (409 instead of data
+  loss) and slug generation; collection entries CRUD with dynamic Pydantic
+  validation, defaults, richtext sanitizing, status/published_at, search
+  (LIKE-escaped), sort and delete guards (including component instances and
+  relation fields)
+- Phase 1 (CMS): media view (upload button + drag & drop, search, alt-text
+  dialog, copy URL, delete with 409 handling, error/retry state)
+- Tests: backend 152 tests at 100 % line coverage (`pytest --cov=app`);
+  frontend 95 tests, coverage 97.7 % statements / 95.2 % branches /
+  97.0 % functions / 98.6 % lines (`npm run test:coverage`)
+
+Next: blocks (components) and layouts (backend), then pages and elements
+with their CMS views.
