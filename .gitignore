@@ -33,6 +33,7 @@ node_modules/
 dist/
 coverage/
 *.tsbuildinfo
+.husky/_/
 
 # IDE & OS
 .idea/
