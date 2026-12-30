@@ -289,6 +289,30 @@ def test_sanitize_image_handles_palette_and_alpha(
         assert image.mode in ("RGBA", "RGB")
 
 
+# --- Finding 6: self-hosted docs assets ---------------------------------------
+def test_docs_use_self_hosted_assets(client: TestClient) -> None:
+    docs = client.get("/docs")
+    assert docs.status_code == 200
+    assert "/docs-assets/swagger-ui-bundle.js" in docs.text
+    assert "cdn.jsdelivr.net" not in docs.text
+    assert "https://" not in docs.text
+    csp = docs.headers["content-security-policy"]
+    assert "script-src 'self' 'unsafe-eval'" in csp
+    assert "default-src 'none'" in csp
+    assert client.get("/docs-assets/swagger-ui-bundle.js").status_code == 200
+    assert client.get("/docs-assets/swagger-ui.css").status_code == 200
+    assert client.get("/docs-assets/swagger-ui-init.js").status_code == 200
+
+    redoc = client.get("/redoc")
+    assert redoc.status_code == 200
+    assert "/docs-assets/redoc.standalone.js" in redoc.text
+    assert "https://" not in redoc.text
+    assert "script-src 'self' 'unsafe-eval'" in redoc.headers["content-security-policy"]
+    assert client.get("/docs-assets/redoc.standalone.js").status_code == 200
+
+    assert client.get("/openapi.json").status_code == 200
+
+
 # --- Finding 7: oversized request bodies are rejected early -------------------
 def test_request_body_limit_rejects_huge_payloads(client: TestClient) -> None:
     response = client.post(

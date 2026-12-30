@@ -5,7 +5,7 @@ from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app import __version__
@@ -40,6 +40,9 @@ app = FastAPI(
     title=settings.app_name,
     version=__version__,
     max_body_size=MAX_REQUEST_BODY_BYTES,
+    # Docs are served by custom routes below with self-hosted assets (no CDN).
+    docs_url=None,
+    redoc_url=None,
     description=(
         "Headless-CMS-Backend **minomi**. Liefert Inhalte (Seiten, Sammlungen, "
         "Blöcke, Layouts) für die öffentliche Website (Delivery-API) und die "
@@ -113,6 +116,78 @@ async def validation_exception_handler(
 
 
 app.include_router(api_router, prefix=settings.api_v1_prefix)
+
+# --- Self-hosted API documentation (no external CDN assets) ------------------
+# Swagger UI and ReDoc are bundled in app/static/docs (with their licenses) and
+# served from the same origin as the API. This removes the third-party script
+# risk for the CMS origin (the JWT lives in localStorage).
+_DOCS_DIR = Path(__file__).resolve().parent / "static" / "docs"
+_DOCS_CSP = (
+    "default-src 'none'; "
+    "script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data:; font-src 'self' data:; "
+    "connect-src 'self'; worker-src 'self' blob:; "
+    "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+)
+
+
+def _docs_headers() -> dict[str, str]:
+    return {
+        "Content-Security-Policy": _DOCS_CSP,
+        "X-Content-Type-Options": "nosniff",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "X-Frame-Options": "DENY",
+    }
+
+
+app.mount(
+    "/docs-assets",
+    StaticFiles(directory=str(_DOCS_DIR)),
+    name="docs-assets",
+)
+
+
+@app.get("/docs", include_in_schema=False)
+def swagger_ui() -> HTMLResponse:
+    """Swagger UI with locally hosted assets (CSP-compatible, no CDN)."""
+    html = f"""<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{settings.app_name} – API-Dokumentation</title>
+  <link rel="stylesheet" href="/docs-assets/swagger-ui.css">
+</head>
+<body>
+  <div id="swagger-ui"></div>
+  <script src="/docs-assets/swagger-ui-bundle.js"></script>
+  <script src="/docs-assets/swagger-ui-standalone-preset.js"></script>
+  <script src="/docs-assets/swagger-ui-init.js"></script>
+</body>
+</html>
+"""
+    return HTMLResponse(html, headers=_docs_headers())
+
+
+@app.get("/redoc", include_in_schema=False)
+def redoc_ui() -> HTMLResponse:
+    """ReDoc with locally hosted assets (CSP-compatible, no CDN)."""
+    html = f"""<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{settings.app_name} – API-Referenz</title>
+  <style>body {{ margin: 0; padding: 0; }}</style>
+</head>
+<body>
+  <redoc spec-url="/openapi.json"></redoc>
+  <script src="/docs-assets/redoc.standalone.js"></script>
+</body>
+</html>
+"""
+    return HTMLResponse(html, headers=_docs_headers())
+
 
 # Public serving of uploaded files (media volume).
 media_directory = Path(settings.media_dir)
