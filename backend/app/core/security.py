@@ -38,3 +38,47 @@ def create_access_token(user_id: int, role: Role) -> str:
 def decode_token(token: str) -> dict:
     """Decode a JWT. Raises jwt.PyJWTError for invalid/expired tokens."""
     return jwt.decode(token, settings.secret_key, algorithms=[settings.algorithm])
+
+
+def create_preview_token(page_id: int) -> tuple[str, datetime]:
+    """Create a short-lived preview JWT for one page.
+
+    Returns ``(token, expires_at)`` where ``expires_at`` is a UTC datetime.
+    The payload carries ``type="preview"`` and ``page_id`` (no ``sub``), so a
+    preview token can never be used as an access token.
+    """
+    now = datetime.now(timezone.utc)
+    expires_at = now + timedelta(minutes=settings.preview_token_expire_minutes)
+    payload = {
+        "type": "preview",
+        "page_id": page_id,
+        "iat": now,
+        "exp": expires_at,
+    }
+    token = jwt.encode(payload, settings.secret_key, algorithm=settings.algorithm)
+    return token, expires_at
+
+
+def decode_preview_token(token: str) -> int:
+    """Decode a preview JWT and return its page id.
+
+    Raises ``jwt.PyJWTError`` for invalid/expired/malformed tokens, tokens of a
+    different type (e.g. access tokens) and invalid page ids (validation
+    failures raise ``jwt.InvalidTokenError``, a ``jwt.PyJWTError`` subclass).
+    """
+    payload = jwt.decode(
+        token,
+        settings.secret_key,
+        algorithms=[settings.algorithm],
+        options={"require": ["exp", "iat"]},
+    )
+    if payload.get("type") != "preview":
+        raise jwt.InvalidTokenError("Ungültiges Token.")
+    page_id = payload.get("page_id")
+    if (
+        not isinstance(page_id, int)
+        or isinstance(page_id, bool)
+        or not 1 <= page_id <= 2_147_483_647
+    ):
+        raise jwt.InvalidTokenError("Ungültige Seiten-ID.")
+    return page_id
