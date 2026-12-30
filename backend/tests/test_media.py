@@ -15,9 +15,7 @@ from app.models import (
     PageElement,
 )
 
-JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 20
-PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 20
-WEBP = b"RIFF" + b"\x00\x00\x00\x00" + b"WEBP" + b"\x00" * 20
+from tests.images import JPEG, PNG, WEBP
 
 
 def _media_dir() -> Path:
@@ -78,11 +76,26 @@ def test_upload_png_and_jpeg_and_webp(
         assert len(body["filename"]) == 32 + len(extension)
         assert body["original_filename"] == "Mein Bild.png"
         assert body["content_type"] == content_type
-        assert body["size_bytes"] == len(data)
         assert body["alt_text"] == "Ein Bild"
         assert body["url"] == f"/media/{body['filename']}"
         stored = _media_dir() / body["filename"]
-        assert stored.read_bytes() == data
+        stored_bytes = stored.read_bytes()
+        # The upload is re-encoded without metadata, so the stored file is a
+        # fresh, valid image of the same format and pixel content.
+        assert body["size_bytes"] == len(stored_bytes)
+        from io import BytesIO
+
+        from PIL import Image
+
+        with Image.open(BytesIO(stored_bytes)) as stored_image:
+            assert stored_image.format == {
+                "image/png": "PNG",
+                "image/jpeg": "JPEG",
+                "image/webp": "WEBP",
+            }[content_type]
+            assert stored_image.size == (8, 8)
+            pixel = stored_image.getpixel((0, 0))[:3]
+            assert all(abs(channel - expected) <= 12 for channel, expected in zip(pixel, (200, 30, 30)))
         stored.unlink()
 
 

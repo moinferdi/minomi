@@ -450,7 +450,9 @@ def test_search_treats_wildcards_literally(
     assert [entry["data"]["title"] for entry in response.json()] == ["unter_strich"]
 
     # Media search escaping (upload two files with different names).
-    png = b"\x89PNG\r\n\x1a\n" + b"0" * 10
+    from tests.images import PNG
+
+    png = PNG
     client.post(
         "/api/v1/media",
         headers=editor_headers,
@@ -470,7 +472,9 @@ def test_search_treats_wildcards_literally(
 def test_patch_media_sanitizes_original_filename(
     client: TestClient, editor_headers
 ) -> None:
-    png = b"\x89PNG\r\n\x1a\n" + b"0" * 10
+    from tests.images import PNG
+
+    png = PNG
     created = client.post(
         "/api/v1/media",
         headers=editor_headers,
@@ -544,7 +548,9 @@ def test_media_upload_removes_file_when_commit_fails(
     from app.core.config import get_settings
     from tests import conftest
 
-    png = b"\x89PNG\r\n\x1a\n" + b"0" * 10
+    from tests.images import PNG
+
+    png = PNG
     original_factory = conftest.TestingSessionLocal
 
     class CommitFailingSession:

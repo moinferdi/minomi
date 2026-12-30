@@ -1,9 +1,11 @@
 """Regression tests for the 2026-12-30 security review findings."""
+from io import BytesIO
 from datetime import datetime, timedelta, timezone
 
 import jwt
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image
 from sqlalchemy.orm import Session
 
 from app import initial_data
@@ -19,6 +21,7 @@ from app.core.security import create_access_token
 from app.enums import Role
 from app.models import User
 from tests.conftest import login_headers
+from tests.images import JPEG, PNG, WEBP, make_image
 
 
 # --- Finding 1: placeholder secret / default admin password ------------------
@@ -118,3 +121,145 @@ def test_invalid_token_version_claim_is_rejected(
     assert client.get(
         "/api/v1/auth/me", headers={"Authorization": f"Bearer {token}"}
     ).status_code == 200
+
+
+# --- Finding 5: upload metadata is stripped -----------------------------------
+@pytest.mark.parametrize(
+    "data, content_type, extension",
+    [(JPEG, "image/jpeg", ".jpg"), (PNG, "image/png", ".png"), (WEBP, "image/webp", ".webp")],
+)
+def test_uploaded_images_are_reencoded_without_metadata(
+    client: TestClient,
+    editor_headers: dict[str, str],
+    data: bytes,
+    content_type: str,
+    extension: str,
+) -> None:
+    tagged = make_image({"image/jpeg": "JPEG", "image/png": "PNG", "image/webp": "WEBP"}[content_type], exif=True)
+    assert b"TestCamera" in tagged
+    response = client.post(
+        "/api/v1/media",
+        headers=editor_headers,
+        files={"file": ("foto" + extension, tagged, content_type)},
+    )
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["content_type"] == content_type
+    assert body["size_bytes"] < len(tagged)
+
+    from pathlib import Path
+
+    from app.core.config import get_settings
+
+    stored = (Path(get_settings().media_dir) / body["filename"]).read_bytes()
+    assert b"TestCamera" not in stored
+    assert b"Exif" not in stored
+    with Image.open(BytesIO(stored)) as image:
+        assert image.size == (8, 8)
+        assert not image.getexif()
+
+
+def test_upload_applies_exif_orientation_and_removes_it(
+    client: TestClient, editor_headers: dict[str, str]
+) -> None:
+    image = Image.new("RGB", (20, 10), (10, 20, 30))
+    exif = Image.Exif()
+    exif[0x0112] = 6  # rotate 90 degrees
+    buffer = BytesIO()
+    image.save(buffer, format="JPEG", exif=exif.tobytes())
+
+    response = client.post(
+        "/api/v1/media",
+        headers=editor_headers,
+        files={"file": ("quer.jpg", buffer.getvalue(), "image/jpeg")},
+    )
+    assert response.status_code == 201, response.text
+
+    from pathlib import Path
+
+    from app.core.config import get_settings
+
+    stored = (Path(get_settings().media_dir) / response.json()["filename"]).read_bytes()
+    with Image.open(BytesIO(stored)) as clean:
+        assert clean.size == (10, 20)
+        assert not clean.getexif()
+
+
+def test_upload_rejects_corrupt_images_and_bombs(
+    client: TestClient, editor_headers: dict[str, str], monkeypatch
+) -> None:
+    # Magic bytes alone are not a valid image any more.
+    for payload in (b"\xff\xd8\xff\xe0" + b"\x00" * 20, b"\x89PNG\r\n\x1a\n" + b"0" * 10):
+        response = client.post(
+            "/api/v1/media",
+            headers=editor_headers,
+            files={"file": ("kaputt.png", payload, "image/png")},
+        )
+        assert response.status_code == 422
+
+    # Animated images are rejected.
+    frames = [Image.new("RGB", (4, 4), (i * 100, 0, 0)) for i in range(2)]
+    buffer = BytesIO()
+    frames[0].save(buffer, format="WEBP", save_all=True, append_images=frames[1:])
+    animated = client.post(
+        "/api/v1/media",
+        headers=editor_headers,
+        files={"file": ("anim.webp", buffer.getvalue(), "image/webp")},
+    )
+    assert animated.status_code == 422
+
+    # Pixel/dimension limits reject decompression bombs.
+    from app.services import media as media_service
+
+    monkeypatch.setattr(media_service, "MAX_IMAGE_SIDE", 4)
+    too_big = client.post(
+        "/api/v1/media",
+        headers=editor_headers,
+        files={"file": ("gross.png", PNG, "image/png")},
+    )
+    assert too_big.status_code == 422
+
+    # An image whose decoded pixel count exceeds the limit is rejected too.
+    monkeypatch.setattr(media_service, "MAX_IMAGE_SIDE", 12_000)
+    monkeypatch.setattr(media_service, "MAX_IMAGE_PIXELS", 10)
+    too_many_pixels = client.post(
+        "/api/v1/media",
+        headers=editor_headers,
+        files={"file": ("viele.png", PNG, "image/png")},
+    )
+    assert too_many_pixels.status_code == 422
+
+    # Unsupported formats (magic bytes are fine, Pillow knows the type) are
+    # rejected by the format allowlist.
+    gif = BytesIO()
+    Image.new("RGB", (4, 4), (1, 2, 3)).save(gif, format="GIF")
+    assert media_service.sanitize_image(gif.getvalue()) is None
+
+
+def test_sanitize_image_handles_palette_and_alpha(
+    client: TestClient, editor_headers: dict[str, str]
+) -> None:
+    from app.services.media import sanitize_image
+
+    palette = BytesIO()
+    Image.new("RGB", (6, 6), (10, 20, 30)).convert("P").save(palette, format="PNG")
+    cleaned = sanitize_image(palette.getvalue())
+    assert cleaned is not None
+    with Image.open(BytesIO(cleaned[0])) as image:
+        assert image.mode == "RGB"
+
+    rgba = BytesIO()
+    Image.new("RGBA", (6, 6), (255, 0, 0, 128)).save(rgba, format="PNG")
+    cleaned = sanitize_image(rgba.getvalue())
+    assert cleaned is not None
+    with Image.open(BytesIO(cleaned[0])) as image:
+        assert image.mode == "RGBA"
+
+    transparent_palette = BytesIO()
+    Image.new("RGBA", (6, 6), (0, 255, 0, 100)).convert("P").save(
+        transparent_palette, format="PNG"
+    )
+    cleaned = sanitize_image(transparent_palette.getvalue())
+    assert cleaned is not None
+    with Image.open(BytesIO(cleaned[0])) as image:
+        assert image.mode in ("RGBA", "RGB")
