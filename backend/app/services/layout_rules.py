@@ -175,14 +175,19 @@ def check_layout_slot_changes(
                 element_ids = ", ".join(
                     f"Element {element.id}" for element, _ in page_elements
                 )
+                count = len(page_elements)
+                label = "1 Element" if count == 1 else f"{count} Elemente"
                 violating.append(
-                    f"Seite '{title}' ({len(page_elements)} Elemente: {element_ids})"
+                    f"Seite '{title}' ({label}: {element_ids})"
                 )
             if violating:
                 refs = ", ".join(violating)
+                limit_label = (
+                    "1 Element" if max_elements == 1 else f"{max_elements} Elemente"
+                )
                 messages.append(
                     f"Die maximale Anzahl an Elementen des Bereichs '{key}' darf "
-                    f"nicht auf {max_elements} verringert werden: {refs}"
+                    f"nicht auf {limit_label} verringert werden: {refs}"
                 )
 
     if messages:

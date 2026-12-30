@@ -31,6 +31,43 @@ def _options(field: dict) -> dict:
     return field_options(field)
 
 
+def _collection_elements(db: Session, collection_id: int) -> list[tuple[PageElement, str]]:
+    """Return collection list elements referencing ``collection_id``."""
+    rows = db.execute(
+        select(PageElement, Page.title)
+        .join(Page, PageElement.page_id == Page.id)
+        .where(
+            PageElement.kind == ElementKind.COLLECTION,
+            PageElement.data["collection_id"].as_string() == str(collection_id),
+        )
+        .order_by(PageElement.id)
+    ).all()
+    return [(element, title) for element, title in rows]
+
+
+def _filter_contains_media(element: PageElement, key: str, media_id: int) -> bool:
+    data = element.data if isinstance(element.data, dict) else {}
+    filter_data = data.get("filter")
+    if not isinstance(filter_data, dict):
+        return False
+    value = filter_data.get(key)
+    return value == media_id and not isinstance(value, bool)
+
+
+def _filter_contains_entry(element: PageElement, key: str, entry_id: int) -> bool:
+    data = element.data if isinstance(element.data, dict) else {}
+    filter_data = data.get("filter")
+    if not isinstance(filter_data, dict):
+        return False
+    value = filter_data.get(key)
+    if isinstance(value, list):
+        return any(
+            isinstance(item, int) and not isinstance(item, bool) and item == entry_id
+            for item in value
+        )
+    return isinstance(value, int) and not isinstance(value, bool) and value == entry_id
+
+
 def media_references(db: Session, media_id: int) -> list[str]:
     """List all references blocking deletion of a media item."""
     references: list[str] = []
@@ -68,6 +105,15 @@ def media_references(db: Session, media_id: int) -> list[str]:
                 references.append(
                     f"Eintrag {entry_id} in Sammlung '{collection.name}' (Feld '{key}')"
                 )
+        for element, page_title in _collection_elements(db, collection.id):
+            for field in _field_definitions(collection.fields):
+                if field.get("type") != "media" or not field.get("key"):
+                    continue
+                if _filter_contains_media(element, field["key"], media_id):
+                    references.append(
+                        f"Seite '{page_title}' (Sammlungs-Element {element.id}, "
+                        f"Filter '{field['key']}')"
+                    )
 
     # Media referenced inside component element instances
     # (page_elements.data = {"component_id": ..., "data": {...}}).
@@ -191,6 +237,21 @@ def entry_references(db: Session, entry: CollectionEntry) -> list[str]:
                     f"Eintrag {other_id} in Sammlung '{collection.name}' "
                     f"(Key '{collection.key}', Feld '{key}')"
                 )
+        for element, page_title in _collection_elements(db, collection.id):
+            for field in _field_definitions(collection.fields):
+                if field.get("type") != "relation":
+                    continue
+                options = _options(field)
+                if options.get("collection_id") != entry.collection_id:
+                    continue
+                key = field.get("key")
+                if isinstance(key, str) and _filter_contains_entry(
+                    element, key, entry.id
+                ):
+                    references.append(
+                        f"Seite '{page_title}' (Sammlungs-Element {element.id}, "
+                        f"Filter '{key}')"
+                    )
 
     # Entry referenced inside component element instances.
     components = db.scalars(select(Component)).all()

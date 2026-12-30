@@ -10,6 +10,7 @@ from app.models import Collection, CollectionEntry, Component, PageElement
 from app.services.fields import (
     safe_field_definitions,
     validate_entry_data_with_fields,
+    validate_field_value,
     validate_title_slug_fields,
 )
 
@@ -168,6 +169,95 @@ def _check_field_evolution(
     return removed_keys, filtered_data
 
 
+_FIXED_SORT_KEYS = {"id", "slug", "published_at", "created_at", "updated_at"}
+
+
+def _check_collection_element_references(
+    db: Session, collection: Collection, new_fields: list[dict]
+) -> None:
+    """Ensure filter/sort hints of collection elements stay valid.
+
+    Removing/retyping a field (or removing a choice) used by a collection
+    element's ``filter``/``sort`` would leave published pages with stale
+    references, so it is rejected with 409. Corrupt legacy filter keys that
+    never existed in the schema are ignored.
+    """
+    from app.models import Page, PageElement
+
+    old_by_key = {
+        field["key"]: field
+        for field in safe_field_definitions(collection.fields)
+        if isinstance(field.get("key"), str)
+    }
+    new_by_key = {
+        field["key"]: field
+        for field in safe_field_definitions(new_fields)
+        if isinstance(field.get("key"), str)
+    }
+    rows = db.execute(
+        select(PageElement, Page.title)
+        .join(Page, PageElement.page_id == Page.id)
+        .where(
+            PageElement.kind == ElementKind.COLLECTION,
+            PageElement.data["collection_id"].as_string() == str(collection.id),
+        )
+        .order_by(PageElement.id)
+    ).all()
+    for element, page_title in rows:
+        data = element.data if isinstance(element.data, dict) else {}
+        sort = data.get("sort")
+        if isinstance(sort, str) and ":" in sort:
+            field_key = sort.split(":", 1)[0]
+            if field_key in _FIXED_SORT_KEYS:
+                pass
+            elif field_key not in new_by_key:
+                if field_key in old_by_key:
+                    _conflict(
+                        f"Das Feld '{field_key}' kann nicht entfernt werden, da "
+                        f"Seite '{page_title}' (Element {element.id}) danach "
+                        "sortiert."
+                    )
+            else:
+                old_field = old_by_key.get(field_key)
+                if old_field is not None and old_field.get("type") != new_by_key[
+                    field_key
+                ].get("type"):
+                    _conflict(
+                        f"Der Typ des Feldes '{field_key}' kann nicht geändert "
+                        f"werden, da Seite '{page_title}' (Element "
+                        f"{element.id}) danach sortiert."
+                    )
+        filter_data = data.get("filter")
+        if isinstance(filter_data, dict):
+            for key, value in filter_data.items():
+                if key not in old_by_key and key not in new_by_key:
+                    # Corrupt legacy key that never existed in the schema.
+                    continue
+                new_field = new_by_key.get(key)
+                if new_field is None:
+                    _conflict(
+                        f"Das Feld '{key}' kann nicht entfernt werden, da "
+                        f"Seite '{page_title}' (Element {element.id}) danach "
+                        "filtert."
+                    )
+                old_field = old_by_key.get(key)
+                if old_field is not None and old_field.get("type") != new_field.get(
+                    "type"
+                ):
+                    _conflict(
+                        f"Der Typ des Feldes '{key}' kann nicht geändert werden, "
+                        f"da Seite '{page_title}' (Element {element.id}) danach "
+                        "filtert."
+                    )
+                try:
+                    validate_field_value(db, new_field, value)
+                except HTTPException as exc:
+                    _conflict(
+                        f"Die Schemaänderung ist nicht möglich: {exc.detail} "
+                        f"(Seite '{page_title}', Element {element.id})"
+                    )
+
+
 def check_schema_update(
     db: Session,
     collection: Collection,
@@ -194,6 +284,8 @@ def check_schema_update(
         [entry.data for entry in entries],
         "Einträge",
     )
+
+    _check_collection_element_references(db, collection, new_fields)
 
     validate_title_slug_fields(
         new_fields,
