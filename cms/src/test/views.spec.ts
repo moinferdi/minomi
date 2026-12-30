@@ -4,6 +4,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { defineComponent, h } from 'vue'
 
 import * as authApi from '@/api/auth'
+import { setToken } from '@/api/http'
 import * as usersApi from '@/api/users'
 import { useAuthStore } from '@/stores/auth'
 import LoginView from '@/views/LoginView.vue'
@@ -231,13 +232,16 @@ describe('AppTopbar', () => {
 
   it('logs out from the user menu', async () => {
     setActivePinia(createPinia())
+    const logoutSpy = vi.spyOn(authApi, 'logout').mockResolvedValue()
     const store = makeStore()
+    setToken('token')
     const wrapper = mount(AppTopbar, { props: { title: 'T' }, attachTo: document.body })
     await wrapper.get('[data-testid="user-menu"]').trigger('click')
     await flushPromises()
     findInBody('[data-testid="logout"]').click()
     await flushPromises()
     expect(store.isLoggedIn).toBe(false)
+    expect(logoutSpy).toHaveBeenCalled()
     expect(routerMock.push).toHaveBeenCalledWith({ name: 'login' })
     wrapper.unmount()
   })

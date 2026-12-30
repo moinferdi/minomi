@@ -23,12 +23,13 @@ def verify_password(password: str, password_hash: str) -> bool:
         return False
 
 
-def create_access_token(user_id: int, role: Role) -> str:
-    """Create a signed JWT containing the user id, role and expiry."""
+def create_access_token(user_id: int, role: Role, token_version: int = 0) -> str:
+    """Create a signed JWT containing the user id, role, token version and expiry."""
     now = datetime.now(timezone.utc)
     payload = {
         "sub": str(user_id),  # "subject": id of the user
         "role": role.value,
+        "ver": token_version,
         "iat": now,
         "exp": now + timedelta(minutes=settings.access_token_expire_minutes),
     }

@@ -102,6 +102,7 @@ def update_user(
 
     if "password" in data:
         user.password_hash = hash_password(data.pop("password"))
+        user.token_version += 1
     for field, value in data.items():
         setattr(user, field, value)
     try:

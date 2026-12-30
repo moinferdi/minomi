@@ -44,10 +44,12 @@ export interface RequestOptions {
   formData?: FormData
   /** Query parameters; empty values (null/undefined/'') are omitted */
   params?: Record<string, string | number | boolean | undefined | null>
+  /** Do not dispatch `auth:expired` on 401 (used for explicit logout) */
+  skipAuthExpired?: boolean
 }
 
 export async function apiFetch<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const { method = 'GET', body, form, formData, params } = options
+  const { method = 'GET', body, form, formData, params, skipAuthExpired = false } = options
 
   const url = new URL(BASE_URL + path, window.location.origin)
   if (params) {
@@ -86,7 +88,9 @@ export async function apiFetch<T>(path: string, options: RequestOptions = {}): P
   // Expired/invalid session: drop the token and inform the app.
   if (response.status === 401 && !path.startsWith('/auth/login')) {
     clearToken()
-    window.dispatchEvent(new CustomEvent('auth:expired'))
+    if (!skipAuthExpired) {
+      window.dispatchEvent(new CustomEvent('auth:expired'))
+    }
     throw new ApiError(401, 'Sitzung abgelaufen. Bitte erneut anmelden.')
   }
 

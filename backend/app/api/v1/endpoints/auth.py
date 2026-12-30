@@ -14,7 +14,6 @@ from app.schemas.user import UserOut
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
 
-
 # Brute-force protection for the CMS login (per client IP).
 @router.post(
     "/login", response_model=Token, summary="Anmelden und Zugangs-Token erhalten"
@@ -44,7 +43,18 @@ def login(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Dieser Nutzer ist deaktiviert.",
         )
-    return Token(access_token=create_access_token(user.id, user.role))
+    return Token(access_token=create_access_token(user.id, user.role, user.token_version))
+
+
+@router.post(
+    "/logout",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Abmelden und Zugangs-Token widerrufen",
+)
+def logout(user: CurrentUser, db: DBSession) -> None:
+    """Invalidate all tokens issued for the current user (including this one)."""
+    user.token_version += 1
+    db.commit()
 
 
 @router.get("/me", response_model=UserOut, summary="Angemeldeten Nutzer abfragen")

@@ -1,7 +1,7 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 
-import { fetchMe, login as apiLogin } from '@/api/auth'
+import { fetchMe, login as apiLogin, logout as apiLogout } from '@/api/auth'
 import { ApiError, clearToken, getToken, setToken } from '@/api/http'
 import type { User } from '@/api/types'
 
@@ -63,6 +63,12 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   function logout(): void {
+    // Local session ends immediately; the server-side token revocation runs
+    // in the background (best effort, does not block navigation). After a
+    // 401 the token is already gone locally, so no request is sent.
+    if (getToken()) {
+      void apiLogout()
+    }
     clearToken()
     token.value = null
     user.value = null

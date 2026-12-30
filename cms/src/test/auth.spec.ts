@@ -124,6 +124,7 @@ describe('auth store', () => {
   })
 
   it('logout clears token and user', async () => {
+    const logoutSpy = vi.spyOn(authApi, 'logout').mockResolvedValue()
     vi.spyOn(authApi, 'login').mockResolvedValue('jwt-token')
     vi.spyOn(authApi, 'fetchMe').mockResolvedValue(user)
     const store = useAuthStore()
@@ -132,5 +133,13 @@ describe('auth store', () => {
     expect(store.token).toBeNull()
     expect(store.user).toBeNull()
     expect(getToken()).toBeNull()
+    expect(logoutSpy).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not call the backend when logging out without a token', () => {
+    const logoutSpy = vi.spyOn(authApi, 'logout').mockResolvedValue()
+    const store = useAuthStore()
+    store.logout()
+    expect(logoutSpy).not.toHaveBeenCalled()
   })
 })
