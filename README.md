@@ -11,9 +11,19 @@ Compose**.
 
 ```bash
 cp .env.example .env
+# Generate three random values and put them into .env:
+#   docker run --rm python:3.12-slim python -c "import secrets; print(secrets.token_hex(32))"
+#   APP_SECRET_KEY=...   APP_ADMIN_PASSWORD=...   POSTGRES_PASSWORD=...
 docker compose up -d --build
 curl http://localhost:8000/healthz
 ```
+
+`POSTGRES_PASSWORD`, `APP_SECRET_KEY` (at least 32 characters) and
+`APP_ADMIN_PASSWORD` are required; the backend refuses to start with the old
+placeholder secret and does not create the initial admin with the old default
+password. Set these values **before the first start** – they are only applied
+when the database/volume is created (`docker compose down -v` resets
+everything, including all data).
 
 | Service | URL |
 |---|---|
@@ -21,7 +31,7 @@ curl http://localhost:8000/healthz
 | API / Swagger UI | http://localhost:8000/docs |
 | API base | http://localhost:8000/api/v1 |
 
-Initial admin (from `.env`): `admin@minomi.example` / `ChangeMe123!`.
+Initial admin (from `.env`): `APP_ADMIN_EMAIL` / `APP_ADMIN_PASSWORD`.
 
 ## Development
 
@@ -93,6 +103,30 @@ Implemented:
   97.0 % functions / 98.6 % lines (`npm run test:coverage`)
 
 Next: delivery API and sample data (backend), then the CMS views.
+
+# Security fixes (2026-12-30 review)
+
+The 2026-12-30 security review findings were fixed on branch
+`fix/security-review` (see `backend/tests/test_security_review_fixes.py`):
+
+1. Placeholder secret/default passwords: startup aborts with the old
+   `APP_SECRET_KEY` or a key < 32 chars; `initial_data` aborts when the first
+   admin would be created with the old default password; Compose requires
+   `POSTGRES_PASSWORD`, `APP_SECRET_KEY`, `APP_ADMIN_PASSWORD` (`.env.example`
+   leaves them empty with instructions).
+2. Dev compose ports bound to `127.0.0.1`.
+3. Login rate limit: only the right-most `X-Forwarded-For` entry is used; CMS
+   nginx resolves the real IP (`set_real_ip_from`/`real_ip_header`) and
+   overwrites the header with `$remote_addr`.
+4. Targeted revocation: `users.token_version` (+ migration
+   `0002_user_token_version`), JWT claim `ver`, `POST /auth/logout`, password
+   change bumps the version; CMS logout calls the endpoint.
+5. Uploads: Pillow decode + re-encode strips EXIF/GPS/comments/thumbnails,
+   applies orientation, rejects corrupt/animated/oversized images.
+6. `/docs` and `/redoc`: self-hosted Swagger UI/ReDoc under `/docs-assets/`
+   with restrictive CSP (no CDN).
+7. Timing-safe login (bcrypt also for unknown e-mails), global request body
+   limit (`max_body_size`, 413), `client_max_body_size 6m` in nginx.
 
 ## Branching & releases
 
