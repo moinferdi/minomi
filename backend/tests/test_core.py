@@ -103,8 +103,13 @@ def test_client_ip_ignores_forwarded_header_from_public_peer() -> None:
 
 
 def test_client_ip_uses_forwarded_header_from_private_peer() -> None:
+    # Only the right-most (proxy-appended) entry is trusted; attacker-supplied
+    # leading entries are ignored.
     request = _FakeRequest("172.18.0.5", "1.2.3.4, 172.18.0.5")
-    assert client_ip(request) == "1.2.3.4"
+    assert client_ip(request) == "172.18.0.5"
+    spoofed = _FakeRequest("172.18.0.5", "6.6.6.6, 1.2.3.4")
+    assert client_ip(spoofed) == "1.2.3.4"
+    assert client_ip(_FakeRequest("172.18.0.5", " , ")) == "172.18.0.5"
 
 
 def test_client_ip_falls_back_to_peer() -> None:

@@ -9,7 +9,9 @@ container) the direct peer is never the visitor, so ``X-Forwarded-For`` carries
 the real address. The header is only trusted when the direct peer comes from a
 private network (Docker bridge / loopback / Caddy on the same host) –
 otherwise anyone hitting the backend port directly could spoof it and rotate
-IPs at will.
+IPs at will. Only the right-most (proxy-appended) entry is used; the CMS nginx
+overwrites the header with ``$remote_addr`` so client-supplied entries never
+reach the backend.
 """
 import ipaddress
 import logging
@@ -24,7 +26,14 @@ logger = logging.getLogger("minomi.rate_limit")
 
 
 def client_ip(request: Request) -> str:
-    """Resolve the visitor IP, trusting X-Forwarded-For only from proxies."""
+    """Resolve the visitor IP, trusting X-Forwarded-For only from proxies.
+
+    The *right-most* entry is used, not the first one: nginx appends the
+    address of its direct peer (``$proxy_add_x_forwarded_for``), so the first
+    entry is attacker-controlled when a client sends its own header. With the
+    nginx config in ``cms/nginx.conf`` (which overwrites the header with
+    ``$remote_addr``) this is also the real visitor address.
+    """
     peer = request.client.host if request.client else ""
     try:
         peer_is_proxy = ipaddress.ip_address(peer).is_private
@@ -34,8 +43,10 @@ def client_ip(request: Request) -> str:
     if peer_is_proxy:
         forwarded = request.headers.get("x-forwarded-for")
         if forwarded:
-            # First entry = original client (proxies append their own IPs).
-            return forwarded.split(",")[0].strip()
+            entries = [part.strip() for part in forwarded.split(",") if part.strip()]
+            if entries:
+                # Last entry = address appended by the closest trusted proxy.
+                return entries[-1]
     return peer or "unknown"
 
 
