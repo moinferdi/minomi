@@ -53,7 +53,7 @@ npm run test:coverage
 npm run build
 ```
 
-## Current status (Phase 0 – Phase 2: media, collections, entries, blocks, layouts)
+## Current status (Phase 0 – Phase 3: media, collections, entries, blocks, layouts, pages)
 
 Implemented:
 
@@ -81,11 +81,18 @@ Implemented:
   guard (page elements + layout whitelists); layouts CRUD with slot validation
   (kinds, component whitelists, max elements), safe slot change rules (409
   listing affected pages/elements) and delete guard (pages using the layout)
-- Tests: backend 216 tests at 100 % line coverage (`pytest --cov=app`);
+- Phase 3 (backend): pages CRUD with slug normalization/uniqueness, SEO fields,
+  status/published_at, layout switch validation (409 listing conflicts) and
+  publish validation (422 for invalid elements/unpublished collection items);
+  page elements CRUD/reorder for all five kinds with slot constraints (allowed
+  kinds, component whitelists, per-page max elements), gapless positions,
+  sanitized rich text, reference guards for collection filters/sorts and
+  preview tokens (15 min JWT)
+- Tests: backend 328 tests at 100 % line coverage (`pytest --cov=app`);
   frontend 95 tests, coverage 97.7 % statements / 95.2 % branches /
   97.0 % functions / 98.6 % lines (`npm run test:coverage`)
 
-Next: pages and elements (backend), then the delivery API and the CMS views.
+Next: delivery API and sample data (backend), then the CMS views.
 
 ## Branching & releases
 
