@@ -19,6 +19,7 @@ from app.core.config import (
 )
 from app.core.security import create_access_token
 from app.enums import Role
+from app.main import MAX_REQUEST_BODY_BYTES
 from app.models import User
 from tests.conftest import login_headers
 from tests.images import JPEG, PNG, WEBP, make_image
@@ -44,6 +45,29 @@ def test_initial_admin_refuses_weak_password(
     with pytest.raises(InsecureConfigurationError) as exc_info:
         initial_data.create_initial_admin()
     assert "APP_ADMIN_PASSWORD" in str(exc_info.value)
+
+
+# --- Finding 7: user enumeration via timing -----------------------------------
+def test_login_unknown_email_still_runs_password_check(
+    client: TestClient, monkeypatch
+) -> None:
+    from app.api.v1.endpoints import auth as auth_endpoint
+
+    calls: list[str] = []
+    original = auth_endpoint.verify_password
+
+    def recording_verify(password: str, password_hash: str) -> bool:
+        calls.append(password_hash)
+        return original(password, password_hash)
+
+    monkeypatch.setattr(auth_endpoint, "verify_password", recording_verify)
+    response = client.post(
+        "/api/v1/auth/login",
+        data={"username": "nobody@minomi.example", "password": "whatever"},
+    )
+    assert response.status_code == 401
+    assert calls, "verify_password must also run for unknown e-mail addresses"
+    assert calls[0].startswith("$2")
 
 
 # --- Finding 4: targeted session revocation -----------------------------------
@@ -263,3 +287,13 @@ def test_sanitize_image_handles_palette_and_alpha(
     assert cleaned is not None
     with Image.open(BytesIO(cleaned[0])) as image:
         assert image.mode in ("RGBA", "RGB")
+
+
+# --- Finding 7: oversized request bodies are rejected early -------------------
+def test_request_body_limit_rejects_huge_payloads(client: TestClient) -> None:
+    response = client.post(
+        "/api/v1/auth/login",
+        content=b"x" * (MAX_REQUEST_BODY_BYTES + 1),
+        headers={"Content-Type": "application/x-www-form-urlencoded"},
+    )
+    assert response.status_code == 413

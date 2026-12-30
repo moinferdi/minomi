@@ -13,12 +13,20 @@ from app.api.v1.router import api_router
 from app.core.config import get_settings, validate_production_config
 from app.core.rate_limit import register_rate_limiting
 from app.services.fields import _german_pydantic_message
+from app.services.media import max_upload_bytes
 
 settings = get_settings()
 
 # Refuse to start with the public placeholder secret (anyone could forge admin
 # JWTs) or a trivially short key. Fails fast before the API serves requests.
 validate_production_config(settings)
+
+# Total request body cap: FastAPI checks this before parsing the body, so
+# unauthenticated clients cannot stream huge multipart uploads into memory.
+MAX_REQUEST_BODY_BYTES = max(
+    settings.max_request_body_mb * 1024 * 1024,
+    max_upload_bytes() + 1024 * 1024,
+)
 
 # Make app logs (minomi.*) visible – uvicorn only configures its own loggers.
 _minomi_logger = logging.getLogger("minomi")
@@ -31,6 +39,7 @@ _minomi_logger.setLevel(logging.INFO)
 app = FastAPI(
     title=settings.app_name,
     version=__version__,
+    max_body_size=MAX_REQUEST_BODY_BYTES,
     description=(
         "Headless-CMS-Backend **minomi**. Liefert Inhalte (Seiten, Sammlungen, "
         "Blöcke, Layouts) für die öffentliche Website (Delivery-API) und die "

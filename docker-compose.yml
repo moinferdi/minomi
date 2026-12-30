@@ -34,6 +34,7 @@ services:
       APP_SEED_SAMPLE_DATA: ${APP_SEED_SAMPLE_DATA:-true}
       APP_MEDIA_DIR: /app/media
       APP_MEDIA_MAX_SIZE_MB: ${APP_MEDIA_MAX_SIZE_MB:-5}
+      APP_MAX_REQUEST_BODY_MB: ${APP_MAX_REQUEST_BODY_MB:-8}
       APP_CORS_ORIGINS: ${APP_CORS_ORIGINS:-["http://localhost:3000","http://localhost:5173"]}
     volumes:
       - media_files:/app/media

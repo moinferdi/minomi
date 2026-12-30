@@ -51,6 +51,10 @@ class Settings(BaseSettings):
     # /media/<filename> (StaticFiles).
     media_dir: str = "media"
     media_max_size_mb: int = 5
+    # Upper bound for any HTTP request body (uploads, JSON payloads). FastAPI
+    # rejects larger requests before authentication/validation; the CMS nginx
+    # additionally caps uploads at 6 MB.
+    max_request_body_mb: int = 8
 
     # --- CORS ---------------------------------------------------------------------
     # Allowed origins for the website (Nuxt, port 3000) and the CMS frontend
