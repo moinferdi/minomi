@@ -6,7 +6,7 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-minomi}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-minomi}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD muss in .env gesetzt werden}
       POSTGRES_DB: ${POSTGRES_DB:-minomi}
     volumes:
       - db_data:/var/lib/postgresql/data
@@ -25,11 +25,11 @@ services:
     environment:
       APP_APP_NAME: ${APP_APP_NAME:-minomi API}
       APP_DEBUG: ${APP_DEBUG:-false}
-      APP_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-minomi}:${POSTGRES_PASSWORD:-minomi}@db:5432/${POSTGRES_DB:-minomi}
-      APP_SECRET_KEY: ${APP_SECRET_KEY:-change-me-to-a-long-random-value}
+      APP_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-minomi}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD muss in .env gesetzt werden}@db:5432/${POSTGRES_DB:-minomi}
+      APP_SECRET_KEY: ${APP_SECRET_KEY:?APP_SECRET_KEY muss in .env gesetzt werden (mindestens 32 Zeichen)}
       APP_ACCESS_TOKEN_EXPIRE_MINUTES: ${APP_ACCESS_TOKEN_EXPIRE_MINUTES:-720}
       APP_ADMIN_EMAIL: ${APP_ADMIN_EMAIL:-admin@minomi.example}
-      APP_ADMIN_PASSWORD: ${APP_ADMIN_PASSWORD:-ChangeMe123!}
+      APP_ADMIN_PASSWORD: ${APP_ADMIN_PASSWORD:?APP_ADMIN_PASSWORD muss in .env gesetzt werden}
       APP_ADMIN_NAME: ${APP_ADMIN_NAME:-Administrator}
       APP_SEED_SAMPLE_DATA: ${APP_SEED_SAMPLE_DATA:-true}
       APP_MEDIA_DIR: /app/media
@@ -40,6 +40,8 @@ services:
     ports:
       # Bound to localhost only; the public reverse proxy on the host exposes
       # the CMS, which proxies /api to the backend inside the Compose network.
+      # Never publish this port to the network directly: the login rate limit
+      # trusts private peers.
       - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
     depends_on:
       db:

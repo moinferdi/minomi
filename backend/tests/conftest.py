@@ -13,6 +13,9 @@ from collections.abc import Iterator
 # Point the media directory at a throwaway location BEFORE app.main is imported:
 # the StaticFiles mount is created at import time from the settings.
 os.environ.setdefault("APP_MEDIA_DIR", tempfile.mkdtemp(prefix="minomi-test-media-"))
+# The JWT secret is intentionally a public test value (not a real credential).
+os.environ.setdefault("APP_SECRET_KEY", "test-secret-key-for-pytest-only-0123456789")
+os.environ.setdefault("APP_ADMIN_PASSWORD", "test-admin-password-for-pytest")
 
 import pytest
 from fastapi.testclient import TestClient

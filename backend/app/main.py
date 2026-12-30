@@ -10,11 +10,15 @@ from fastapi.staticfiles import StaticFiles
 
 from app import __version__
 from app.api.v1.router import api_router
-from app.core.config import get_settings
+from app.core.config import get_settings, validate_production_config
 from app.core.rate_limit import register_rate_limiting
 from app.services.fields import _german_pydantic_message
 
 settings = get_settings()
+
+# Refuse to start with the public placeholder secret (anyone could forge admin
+# JWTs) or a trivially short key. Fails fast before the API serves requests.
+validate_production_config(settings)
 
 # Make app logs (minomi.*) visible – uvicorn only configures its own loggers.
 _minomi_logger = logging.getLogger("minomi")
