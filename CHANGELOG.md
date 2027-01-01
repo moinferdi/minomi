@@ -1,5 +1,12 @@
 # Changelog
 
+# [0.3.0](https://github.com/moinferdi/minomi/compare/v0.2.0...v0.3.0) (2027-01-01)
+
+
+### Features
+
+* **backend:** add pages and elements through backend ([#5](https://github.com/moinferdi/minomi/issues/5)) ([e8d54af](https://github.com/moinferdi/minomi/commit/e8d54af114aa7efee6e401fddcd00c3f64c73de7))
+
 # [0.2.0](https://github.com/moinferdi/minomi/compare/v0.1.1...v0.2.0) (2026-12-29)
 
 
