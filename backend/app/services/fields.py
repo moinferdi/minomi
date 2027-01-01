@@ -330,6 +330,8 @@ def _build_value_validator(field: dict) -> Callable[[Any], Any]:
         max_length = options.get("max_length")
         if ftype == "text" and max_length is None:
             max_length = 255
+        if not _is_int(max_length) or max_length <= 0:
+            max_length = 255 if ftype == "text" else None
         if max_length is not None and len(text) > max_length:
             raise ValueError(f"darf höchstens {max_length} Zeichen lang sein.")
         return text
@@ -346,9 +348,9 @@ def _build_value_validator(field: dict) -> Callable[[Any], Any]:
             raise ValueError("muss eine Ganzzahl sein.")
         minimum = options.get("min")
         maximum = options.get("max")
-        if minimum is not None and value < minimum:
+        if _is_number(minimum) and value < minimum:
             raise ValueError(f"muss mindestens {minimum} sein.")
-        if maximum is not None and value > maximum:
+        if _is_number(maximum) and value > maximum:
             raise ValueError(f"darf höchstens {maximum} sein.")
         return value
 
@@ -404,9 +406,9 @@ def _build_value_validator(field: dict) -> Callable[[Any], Any]:
             seen.add(item)
         min_items = options.get("min_items")
         max_items = options.get("max_items")
-        if min_items is not None and len(value) < min_items:
+        if _is_int(min_items) and len(value) < min_items:
             raise ValueError(f"muss mindestens {min_items} Werte enthalten.")
-        if max_items is not None and len(value) > max_items:
+        if _is_int(max_items) and len(value) > max_items:
             raise ValueError(f"darf höchstens {max_items} Werte enthalten.")
         if not value:
             if required:
@@ -476,7 +478,7 @@ def _check_db_references(db: Session, field: dict, value: Any) -> None:
             _error(f"Feld '{key}': Medium mit der ID {value} existiert nicht.")
     elif ftype == "relation":
         target = options.get("collection_id")
-        if not _is_int(target):
+        if not _is_int(target) or not 1 <= target <= _MAX_DB_ID:
             _error(f"Feld '{key}': Die Zielsammlung ist ungültig konfiguriert.")
         ids = value if options.get("multiple") else [value]
         existing = set(
@@ -493,6 +495,38 @@ def _check_db_references(db: Session, field: dict, value: Any) -> None:
                 f"Feld '{key}': Eintrag mit der ID {missing[0]} existiert nicht "
                 "in der Zielsammlung."
             )
+
+
+def validate_field_value(db: Session, field: dict, value: Any) -> Any:
+    """Validate and normalize a single field value (e.g. collection filters).
+
+    Empty optional values (``None``, blank strings, empty lists) are rejected
+    because filters must not be empty. Errors are German 422 responses naming
+    the field key.
+    """
+    raw_key = field.get("key")
+    key = raw_key if isinstance(raw_key, str) else ""
+    ftype = field.get("type")
+    if not isinstance(ftype, str) or ftype not in _ALLOWED_OPTIONS:
+        _error(f"Feld '{key}': Unbekannter Feldtyp.")
+    if isinstance(value, str) and len(value) > 10_000:
+        _error(f"Feld '{key}': darf höchstens 10000 Zeichen lang sein.")
+    if isinstance(value, list) and len(value) > 100:
+        _error(f"Feld '{key}': darf höchstens 100 Werte enthalten.")
+    safe_field = {**field, "key": key, "type": ftype, "required": False}
+    validator = _build_value_validator(safe_field)
+    try:
+        result = validator(value)
+    except (ValueError, OverflowError) as exc:
+        message = str(exc)
+        prefix = "Value error, "
+        if message.startswith(prefix):
+            message = message[len(prefix) :]
+        _error(f"Feld '{key}': {message}")
+    if result is None:
+        _error(f"Feld '{key}': darf nicht leer sein.")
+    _check_db_references(db, safe_field, result)
+    return result
 
 
 def validate_field_definitions(
@@ -600,17 +634,30 @@ def validate_entry_data_with_fields(
     if not isinstance(data, dict):
         _error("Die Eintragsdaten müssen ein JSON-Objekt sein.")
 
+    all_safe_fields = safe_field_definitions(fields)
     fields = [
         field
-        for field in safe_field_definitions(fields)
+        for field in all_safe_fields
         if isinstance(field.get("key"), str)
+        and not _is_reserved_key(field["key"])
         and isinstance(field.get("type"), str)
         and field.get("type") in _ALLOWED_OPTIONS
     ]
     field_keys = {field["key"] for field in fields}
-    unknown = [key for key in data if key not in field_keys]
+    # Legacy rows may still contain keys that are reserved or no longer valid;
+    # ignore them instead of blocking every subsequent edit.
+    legacy_ignored = {
+        field["key"]
+        for field in all_safe_fields
+        if isinstance(field.get("key"), str)
+        and field["key"] not in field_keys
+    }
+    unknown = [
+        key for key in data if key not in field_keys and key not in legacy_ignored
+    ]
     if unknown:
         _error(f"Unbekanntes Feld '{unknown[0]}'.")
+    data = {key: value for key, value in data.items() if key in field_keys}
 
     input_data = dict(data)
     for field in fields:

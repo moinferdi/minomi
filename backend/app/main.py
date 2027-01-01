@@ -60,6 +60,10 @@ app = FastAPI(
             "name": "Entries",
             "description": "Einträge einer Sammlung (Editoren & Admins).",
         },
+        {
+            "name": "Pages",
+            "description": "Seiten und Seitenelemente (Editoren & Admins).",
+        },
         {"name": "System", "description": "Gesundheitscheck und API-Info."},
     ],
 )

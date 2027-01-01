@@ -600,9 +600,9 @@ def test_slot_change_multiple_conflicts_aggregated(
     assert "Der Bereich 'aside' kann nicht entfernt werden" in detail
     assert f"Element {aside_element.id}" in detail
     assert (
-        f"Die maximale Anzahl an Elementen des Bereichs 'main' darf nicht auf 1 "
-        f"verringert werden: Seite 'Start' (2 Elemente: Element {first.id}, "
-        f"Element {second.id})" in detail
+        f"Die maximale Anzahl an Elementen des Bereichs 'main' darf nicht auf "
+        f"1 Element verringert werden: Seite 'Start' (2 Elemente: Element "
+        f"{first.id}, Element {second.id})" in detail
     )
     assert f"Element {first.id}" in detail
     assert f"Element {second.id}" in detail
@@ -786,7 +786,7 @@ def test_slot_max_elements_rules(
     )
     assert below.status_code == 409
     assert "2 Elemente: Element" in below.json()["detail"]
-    assert "auf 1 verringert" in below.json()["detail"]
+    assert "auf 1 Element verringert" in below.json()["detail"]
 
     # Raising and removing the limit are allowed.
     raised = client.patch(
