@@ -11,9 +11,19 @@ Compose**.
 
 ```bash
 cp .env.example .env
+# Generate three random values and put them into .env:
+#   docker run --rm python:3.12-slim python -c "import secrets; print(secrets.token_hex(32))"
+#   APP_SECRET_KEY=...   APP_ADMIN_PASSWORD=...   POSTGRES_PASSWORD=...
 docker compose up -d --build
 curl http://localhost:8000/healthz
 ```
+
+`POSTGRES_PASSWORD`, `APP_SECRET_KEY` (at least 32 characters) and
+`APP_ADMIN_PASSWORD` are required; the backend refuses to start with the old
+placeholder secret and does not create the initial admin with the old default
+password. Set these values **before the first start** – they are only applied
+when the database/volume is created (`docker compose down -v` resets
+everything, including all data).
 
 | Service | URL |
 |---|---|
@@ -21,7 +31,7 @@ curl http://localhost:8000/healthz
 | API / Swagger UI | http://localhost:8000/docs |
 | API base | http://localhost:8000/api/v1 |
 
-Initial admin (from `.env`): `admin@minomi.example` / `ChangeMe123!`.
+Initial admin (from `.env`): `APP_ADMIN_EMAIL` / `APP_ADMIN_PASSWORD`.
 
 ## Development
 

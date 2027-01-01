@@ -21,4 +21,18 @@ describe('auth api module', () => {
     await authApi.fetchMe()
     expect(fetchMock).toHaveBeenCalledWith('/auth/me')
   })
+
+  it('logs out via the backend without triggering the expiry event', async () => {
+    const fetchMock = vi.spyOn(http, 'apiFetch').mockResolvedValue(undefined as never)
+    await authApi.logout()
+    expect(fetchMock).toHaveBeenCalledWith('/auth/logout', {
+      method: 'POST',
+      skipAuthExpired: true,
+    })
+  })
+
+  it('ignores logout failures so the local session still ends', async () => {
+    vi.spyOn(http, 'apiFetch').mockRejectedValue(new Error('offline'))
+    await expect(authApi.logout()).resolves.toBeUndefined()
+  })
 })

@@ -7,8 +7,8 @@ from app.models import Media
 from app.schemas.media import MediaOut, MediaUpdate
 from app.services.media import (
     delete_media_file,
-    detect_image_type,
     max_upload_bytes,
+    sanitize_image,
     sanitize_original_filename,
     store_media_file,
 )
@@ -40,7 +40,11 @@ def upload_media(
     file: UploadFile = File(..., description="Bilddatei (JPEG, PNG oder WebP)"),
     alt_text: str | None = Form(None, description="Alternativtext"),
 ) -> Media:
-    """Upload a JPEG/PNG/WebP image; the file type is checked via magic bytes."""
+    """Upload a JPEG/PNG/WebP image.
+
+    The file is decoded and re-encoded without metadata (EXIF/GPS/comments),
+    so publicly served uploads cannot leak location or camera data.
+    """
     if alt_text is not None and len(alt_text) > 500:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -59,19 +63,20 @@ def upload_media(
             status_code=status.HTTP_413_CONTENT_TOO_LARGE,
             detail="Die Datei ist zu groß.",
         )
-    content_type = detect_image_type(data)
-    if content_type is None:
+    processed = sanitize_image(data)
+    if processed is None:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Es werden nur Bilder im Format JPEG, PNG oder WebP unterstützt.",
         )
+    clean_data, content_type = processed
 
-    filename = store_media_file(data, content_type)
+    filename = store_media_file(clean_data, content_type)
     media = Media(
         filename=filename,
         original_filename=sanitize_original_filename(file.filename),
         content_type=content_type,
-        size_bytes=len(data),
+        size_bytes=len(clean_data),
         alt_text=alt_text,
         uploaded_by_id=user.id,
     )

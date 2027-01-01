@@ -39,6 +39,8 @@ def test_alembic_upgrade_head_on_fresh_schema() -> None:
     assert "ix_collection_entries_collection_status" in entry_indexes
     page_indexes = {index["name"] for index in inspector.get_indexes("pages", schema=schema)}
     assert "ix_pages_slug" in page_indexes
+    user_columns = {column["name"] for column in inspector.get_columns("users", schema=schema)}
+    assert "token_version" in user_columns
 
     # Downgrade back to base works (reversibility).
     command.downgrade(config, "base")

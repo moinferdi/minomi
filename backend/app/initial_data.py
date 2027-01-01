@@ -13,7 +13,12 @@ import time
 from sqlalchemy import func, select
 from sqlalchemy.exc import OperationalError
 
-from app.core.config import get_settings
+from app.core.config import (
+    DEFAULT_ADMIN_PASSWORD,
+    InsecureConfigurationError,
+    get_settings,
+    validate_production_config,
+)
 from app.core.db import SessionLocal, engine
 from app.core.security import hash_password
 from app.enums import ElementKind, Role
@@ -57,6 +62,15 @@ def create_initial_admin() -> None:
         if db.scalar(select(func.count()).select_from(User)):
             logger.info("Es existieren bereits Nutzer – kein initialer Admin nötig.")
             return
+        if (
+            settings.admin_password == DEFAULT_ADMIN_PASSWORD
+            or len(settings.admin_password) < 8
+        ):
+            raise InsecureConfigurationError(
+                "APP_ADMIN_PASSWORD ist unsicher (Standardwert oder kürzer als 8 "
+                "Zeichen). Bitte vor dem ersten Start ein eigenes Passwort in .env "
+                "setzen (z. B. `python -c \"import secrets; print(secrets.token_hex(24))\"`)."
+            )
         admin = User(
             email=settings.admin_email.strip().lower(),
             name=settings.admin_name,
@@ -86,6 +100,7 @@ def create_default_layout() -> None:
 
 
 def main() -> None:
+    validate_production_config(settings)
     wait_for_database()
     create_initial_admin()
     create_default_layout()
