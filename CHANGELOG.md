@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.1](https://github.com/moinferdi/minomi/compare/v0.3.0...v0.3.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* findings in security review ([#6](https://github.com/moinferdi/minomi/issues/6)) ([a42ae74](https://github.com/moinferdi/minomi/commit/a42ae74e6d9e6d67cf09e0dcef0d0a64ed3ad708))
+
 # [0.3.0](https://github.com/moinferdi/minomi/compare/v0.2.0...v0.3.0) (2027-01-01)
 
 

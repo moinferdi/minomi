@@ -1,6 +1,6 @@
 [project]
 name = "minomi-backend"
-version = "0.3.0"
+version = "0.3.1"
 description = "Headless CMS backend (FastAPI + PostgreSQL) for minomi"
 requires-python = ">=3.12"
 dependencies = [

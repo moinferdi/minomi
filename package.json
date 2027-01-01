@@ -1,6 +1,6 @@
 {
   "name": "minomi-release-tooling",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "description": "Release tooling (semantic-release, commitlint) for minomi",
   "type": "module",
